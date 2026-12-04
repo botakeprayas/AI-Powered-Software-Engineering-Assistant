@@ -1,0 +1,89 @@
+{
+  "benchmark_version": 1,
+  "name": "TODO name of the benchmark",
+  "repositories": [
+    {
+      "id": "r1",
+      "path": "TODO where the repository lives on your machine",
+      "commit": "TODO full 40-character commit hash (or use tree_digest)",
+      "tree_digest": "",
+      "source": "TODO URL or 'own project'",
+      "license": "TODO",
+      "own_project": false
+    }
+  ],
+  "items": [
+    {
+      "id": "q001", "repo": "r1", "split": "dev", "category": "single_file",
+      "phrasing": "paraphrase", "question": "TODO question in your own words",
+      "gold": {
+        "evidence": [
+          {"id": "g1", "file": "TODO path/in/repo.py", "start_line": 1, "end_line": 1,
+           "role": "primary", "anchor": "TODO exact snippet from those lines", "note": ""}
+        ],
+        "required_facts": [{"id": "f1", "text": "TODO one checkable statement", "evidence": ["g1"]}],
+        "forbidden_claims": []
+      },
+      "label": {"labeler": "TODO", "date": "TODO 2026-11-02", "method": "read_code",
+                "verified": false, "verified_by": "", "verified_date": "",
+                "blind_to_system_output": true, "notes": ""}
+    },
+    {
+      "id": "q002", "repo": "r1", "split": "dev", "category": "cross_file",
+      "phrasing": "paraphrase", "question": "TODO question that needs two files",
+      "gold": {
+        "evidence": [
+          {"id": "g1", "file": "TODO a.py", "start_line": 1, "end_line": 1, "anchor": "TODO"},
+          {"id": "g2", "file": "TODO b.py", "start_line": 1, "end_line": 1, "anchor": "TODO"}
+        ],
+        "required_facts": [
+          {"id": "f1", "text": "TODO", "evidence": ["g1"]},
+          {"id": "f2", "text": "TODO", "evidence": ["g2"]}
+        ]
+      },
+      "label": {"labeler": "TODO", "date": "TODO", "method": "read_code", "verified": false}
+    },
+    {
+      "id": "q003", "repo": "r1", "split": "dev", "category": "dependency",
+      "phrasing": "identifier", "question": "TODO which code calls or uses X?",
+      "gold": {
+        "evidence": [
+          {"id": "g1", "file": "TODO the definition", "start_line": 1, "end_line": 1, "anchor": "TODO"},
+          {"id": "g2", "file": "TODO a caller", "start_line": 1, "end_line": 1, "anchor": "TODO"}
+        ],
+        "required_facts": [{"id": "f1", "text": "TODO", "evidence": ["g1", "g2"]}]
+      },
+      "label": {"labeler": "TODO", "date": "TODO", "method": "read_code", "verified": false}
+    },
+    {
+      "id": "q004", "repo": "r1", "split": "dev", "category": "debugging",
+      "phrasing": "paraphrase", "question": "TODO why does this error happen?",
+      "gold": {
+        "evidence": [{"id": "g1", "file": "TODO", "start_line": 1, "end_line": 1, "anchor": "TODO"}],
+        "required_facts": [{"id": "f1", "text": "TODO root cause in one sentence", "evidence": ["g1"]}]
+      },
+      "debug": {"traceback_file": "tracebacks/TODO.txt",
+                "root_cause": {"file": "TODO", "start_line": 1, "end_line": 1, "anchor": "TODO"},
+                "gold_patch_file": "patches/TODO.diff",
+                "regression_tests": ["TODO tests/test_x.py::test_y"], "origin": "real_bug"},
+      "label": {"labeler": "TODO", "date": "TODO", "method": "ran_code", "verified": false}
+    },
+    {
+      "id": "q005", "repo": "r1", "split": "dev", "category": "unanswerable",
+      "phrasing": "paraphrase", "question": "TODO a plausible question the code cannot answer",
+      "gold": {"unanswerable_kind": "plausible_but_absent",
+               "unanswerable_reason": "TODO what is missing",
+               "absence_check": "TODO how you confirmed it is absent"},
+      "label": {"labeler": "TODO", "date": "TODO", "method": "read_code", "verified": false}
+    },
+    {
+      "id": "q006", "repo": "r1", "split": "dev", "category": "impact",
+      "phrasing": "identifier", "question": "TODO which files and tests does this change affect?",
+      "gold": {},
+      "impact": {"diff_file": "diffs/TODO.diff", "base": "old",
+                 "affected_files": ["TODO"], "affected_tests": ["TODO tests/test_x.py::test_y"],
+                 "derivation": "executed_change"},
+      "label": {"labeler": "TODO", "date": "TODO", "method": "ran_code", "verified": false}
+    }
+  ]
+}
