@@ -20,7 +20,8 @@ def fake_analysis(comparisons=()) -> dict:
     return {
         "run": {"systems": ["B2", "B4"], "rules": {"seed": 1}, "ollama": None},
         "summary": {
-            "B2": {"multi_file": {"fact_coverage": entry(0.4), "recall@5": entry(0.5, None, None, 1)}},
+            "B2": {"multi_file": {"fact_coverage": entry(0.4),
+                                  "recall@5": entry(0.5, None, None, 1)}},
             "B4": {"multi_file": {"fact_coverage": entry(0.6)}},
         },
         "comparisons": list(comparisons),

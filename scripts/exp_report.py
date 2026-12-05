@@ -1,8 +1,8 @@
 """Build the Phase 9 report (Markdown, tables, charts, error analysis) from an analyzed run.
 
 Examples (from the project root):
-  python scripts\\exp_report.py --run results\\<run folder>
-  python scripts\\exp_report.py --run results\\<run folder> --novelty-file my_novelty_text.md
+  python scripts\\exp_report.py --run results\\RUN_FOLDER
+  python scripts\\exp_report.py --run results\\RUN_FOLDER --novelty-file my_novelty_text.md
 
 Run `exp_analyze.py metrics` first. Exit codes: 0 done, 1 bad input.
 """
@@ -17,7 +17,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from core.experiments.report import development_reasons, write_report  # noqa: E402
+from core.experiments.report import write_report  # noqa: E402
 from core.experiments.rundata import RunLoadError  # noqa: E402
 
 
@@ -39,8 +39,9 @@ def main(argv: list[str] | None = None) -> int:
         novelty = ""
         if args.novelty_file:
             novelty = Path(args.novelty_file).read_text(encoding="utf-8-sig")
-        result = write_report(args.run, args.analysis, args.out, args.first, args.second,
-                              args.seed, novelty)
+        result = write_report(
+            args.run, args.analysis, args.out, args.first, args.second, args.seed, novelty
+        )
     except (OSError, ValueError, RunLoadError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

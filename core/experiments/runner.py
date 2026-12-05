@@ -151,7 +151,8 @@ def plan_lines(plan: RunPlan, items: list[Item]) -> list[str]:
 class JsonlWriter:
     def __init__(self, path: Path) -> None:
         path = Path(path)
-        needs_newline = path.exists() and path.stat().st_size > 0 and path.read_bytes()[-1:] != b"\n"
+        size = path.stat().st_size if path.exists() else 0
+        needs_newline = size > 0 and path.read_bytes()[-1:] != b"\n"
         self._handle = open(path, "a", encoding="utf-8", newline="\n")  # noqa: SIM115
         if needs_newline:  # a crash can leave half a line; never glue a new record to it
             self._handle.write("\n")
@@ -214,13 +215,15 @@ def run_experiment(
     metered = llm if isinstance(llm, MeteredLLM) else MeteredLLM(llm)
     parts = _fingerprint_parts(plan, items, metered, embedder)
     fp = fingerprint(parts)
-    reasons = check_plan(plan, items, out_root, Path(resume).name if resume else "", metered.is_mock)
+    resume_name = Path(resume).name if resume else ""
+    reasons = check_plan(plan, items, out_root, resume_name, metered.is_mock)
     if reasons:
         raise RunRefused(reasons)
     done: set[tuple] = set()
     if resume:
         run_dir = Path(resume)
-        header, old = read_run(run_dir / "run.jsonl") if (run_dir / "run.jsonl").exists() else (None, [])
+        log = run_dir / "run.jsonl"
+        header, old = read_run(log) if log.exists() else (None, [])
         if header is None:
             raise RunRefused([f"{run_dir} is not a run folder (no header found)"])
         if header.get("fingerprint") != fp:
@@ -228,8 +231,10 @@ def run_experiment(
                 "the configuration differs from the run being resumed (rules, systems, items, "
                 "repositories, benchmark or models changed)"
             )
-        done = {(r["type"], r["item"], r["system"], r["repeat"]) for r in old
-                if r.get("type") in ("answer", "impact")}
+        done = {
+            (r["type"], r["item"], r["system"], r["repeat"])
+            for r in old if r.get("type") in ("answer", "impact")
+        }
         run_id = header["run_id"]
     else:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")[:-3]
@@ -265,8 +270,10 @@ def run_experiment(
                     if (kind, item.id, name, repeat) in done:
                         summary.skipped += 1
                         continue
-                    record = _one(kind, name, item, text, contexts[item.repo], plan, metered,
-                                  base_dir, summary)
+                    record = _one(
+                        kind, name, item, text, contexts[item.repo], plan, metered,
+                        base_dir, summary,
+                    )
                     record.update({
                         "type": kind, "run_id": run_id, "item": item.id, "system": name,
                         "repeat": repeat, "category": item.category, "split": item.split,

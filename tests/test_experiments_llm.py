@@ -1,5 +1,5 @@
-from llm_stub import StubOllama, ok_reply
 from bug_helpers import SequenceLLM
+from llm_stub import StubOllama, ok_reply
 
 from core.experiments.llm import (
     MeasuredOllamaLLM,

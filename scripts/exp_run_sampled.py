@@ -1,7 +1,7 @@
 """exp_run.py with CPU/memory/GPU sampling during every LLM call (a SEPARATE resource pass).
 
 Sampling adds overhead, so do not use this run for latency numbers. Run a small subset:
-  python scripts\\exp_run_sampled.py --benchmark benchmarks\\bench.json --repo r1=C:\\repos\\foo --split dev --limit 5
+  python scripts\\exp_run_sampled.py --benchmark B.json --repo r1=PATH --split dev --limit 5
 Arguments are the same as exp_run.py. Peak resources appear in analysis.json under "resources".
 """
 

@@ -36,7 +36,8 @@ def test_verdicts_follow_the_interval_and_the_direction_of_the_metric():
 
 
 def test_win_and_loss_counts_are_in_better_and_worse_terms():
-    assert outcome_counts(comp(wins=("a",), losses=("b", "c"), ties=1)) == ("better", 1, "worse", 2, 1)
+    mixed = comp(wins=("a",), losses=("b", "c"), ties=1)
+    assert outcome_counts(mixed) == ("better", 1, "worse", 2, 1)
     slow = comp(metric="wall_seconds", wins=("a",), losses=("b", "c"), ties=1)
     assert outcome_counts(slow) == ("better", 2, "worse", 1, 1)
     assert outcome_counts(comp(metric="answered"))[0] == "higher"
@@ -45,7 +46,8 @@ def test_win_and_loss_counts_are_in_better_and_worse_terms():
 def test_tables_escape_cells_and_show_missing_values_as_a_dash(tmp_path):
     text = md_table(["a", "b"], [["x|y", None]])
     assert text.splitlines()[2] == "| x\\|y | - |"
-    assert fmt_entry(None) == "-" and fmt_entry({"mean": 0.5, "low": None, "high": None, "n": 1}) == "0.50 (n=1)"
+    assert fmt_entry(None) == "-"
+    assert fmt_entry({"mean": 0.5, "low": None, "high": None, "n": 1}) == "0.50 (n=1)"
     assert fmt_entry({"mean": 0.5, "low": 0.25, "high": 0.75, "n": 8}) == "0.50 [0.25-0.75] (n=8)"
     write_table(tmp_path, "t", ["a"], [[1]])
     assert (tmp_path / "t.md").exists() and (tmp_path / "t.csv").exists()

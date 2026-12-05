@@ -29,7 +29,8 @@ def rec(system, text, repeat=0, kept=True, status="answered", item="q001", code=
 
 def make_run(tmp_path, answers):
     bench = parse_benchmark(good_data("a" * 64)).benchmark
-    return RunData(tmp_path, {"systems": ["B1", "B2", "B3"]}, bench, [], answers, [], None, [])
+    header = {"systems": ["B1", "B2", "B3"]}
+    return RunData(tmp_path, header, bench, [], answers, [], None, [])
 
 
 def read(path):
@@ -68,7 +69,7 @@ def test_the_answer_sheet_hides_the_systems_and_the_key_holds_them(tmp_path, ans
         assert hidden not in sheet
     rows = read(out / "answer_sheet.csv")
     assert {r["gold_locations"] for r in rows} == {"pkg/rates.py:4-6"}
-    assert all("f1: It returns the amount times 1.1." == r["required_facts"] for r in rows)
+    assert all(r["required_facts"] == "f1: It returns the amount times 1.1." for r in rows)
     assert any("- alpha claim [pkg/rates.py:4-6]" in r["answer"] for r in rows)
     key = read(out / "answer_key.csv")
     assert sorted((k["system"], k["item"]) for k in key) == [("B1", "q001"), ("B2", "q001")]
@@ -79,15 +80,16 @@ def test_the_same_seed_gives_the_same_blinded_order(tmp_path, answers):
     run = make_run(tmp_path, answers)
     export_answer_sheet(run, tmp_path / "one", seed=5)
     export_answer_sheet(run, tmp_path / "two", seed=5)
-    assert (tmp_path / "one" / "answer_sheet.csv").read_bytes() == (
-        tmp_path / "two" / "answer_sheet.csv"
-    ).read_bytes()
+    first = (tmp_path / "one" / "answer_sheet.csv").read_bytes()
+    assert first == (tmp_path / "two" / "answer_sheet.csv").read_bytes()
 
 
 def test_answer_text_lists_only_kept_claims_with_their_locations():
     record = rec("B1", "alpha claim")
-    record["claims"].append({"label": "F2", "kind": "fact", "text": "dropped", "evidence_ids": ["E1"],
-                             "kept": False, "verdict": "unsupported"})
+    record["claims"].append({
+        "label": "F2", "kind": "fact", "text": "dropped", "evidence_ids": ["E1"],
+        "kept": False, "verdict": "unsupported",
+    })
     assert answer_text(record) == "- alpha claim [pkg/rates.py:4-6]"
 
 
@@ -107,7 +109,8 @@ def test_graded_sheets_are_read_back_and_problems_are_reported_not_raised(tmp_pa
     sheet.write_text("row,grade\na001,correct\na001,correct\na999,correct\n", encoding="utf-8")
     _, problems = read_answer_grades(sheet, key)
     text = " | ".join(problems)
-    assert "appears twice" in text and "not in the key" in text and "missing from the sheet" in text
+    assert "appears twice" in text and "not in the key" in text
+    assert "missing from the sheet" in text
     assert read_answer_grades(tmp_path / "nope.csv", key)[1][0].startswith("could not read")
 
 
@@ -120,7 +123,8 @@ def test_the_audit_sheet_samples_the_same_number_of_final_claims_per_system(tmp_
     sheet = (out / "audit_sheet.csv").read_text(encoding="utf-8-sig")
     assert "(code was not logged)" in sheet and "return amount * 1.1" in sheet
     assert "B1" not in sheet and "B2" not in sheet
-    fill(out / "audit_sheet.csv", ["supported", "not_supported", "partial", "unclear"], "judgment")
+    verdicts = ["supported", "not_supported", "partial", "unclear"]
+    fill(out / "audit_sheet.csv", verdicts, "judgment")
     grades, problems = read_audit_grades(out / "audit_sheet.csv", out / "audit_key.csv")
     assert problems == [] and len(grades) == 4
     assert all(len(key) == 4 and key[3] == "F1" for key in grades)
@@ -132,5 +136,6 @@ def test_the_audit_summary_reports_a_rate_with_an_interval_and_a_caveat():
               ("q5", "B2", 0, "F1"): "unclear"}
     summary = audit_summary(grades)["B2"]
     assert (summary["sampled"], summary["judged"], summary["unclear"]) == (5, 4, 1)
-    assert summary["not_supported_rate"]["rate"] == 0.25 and summary["not_supported_rate"]["n"] == 4
+    rate = summary["not_supported_rate"]
+    assert rate["rate"] == 0.25 and rate["n"] == 4
     assert "not independent" in summary["note"]

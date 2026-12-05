@@ -24,10 +24,10 @@ def fact(ident: str, *evidence: str) -> RequiredFact:
 
 def make_item(item_id="q1", category="cross_file", evidence=(), facts=(), forbidden=(),
               impact=None, debug=None) -> Item:
+    kind = "plausible_but_absent" if category == "unanswerable" else ""
     return Item(
         item_id, "r", "dev", category, "paraphrase", "a question that is long enough",
-        tuple(evidence), tuple(facts), tuple(forbidden),
-        "plausible_but_absent" if category == "unanswerable" else "", "", "", impact, debug, LABEL,
+        tuple(evidence), tuple(facts), tuple(forbidden), kind, "", "", impact, debug, LABEL,
     )
 
 
@@ -47,10 +47,30 @@ def evidence(ident: str, file: str, start: int, end: int, **extra) -> dict:
     return {"id": ident, "file": file, "start": start, "end": end, **extra}
 
 
-def claim(label: str, ids, text="a claim", verdict="supported", kept=True) -> dict:
+def claim(label: str, ids, text: str = "a claim", verdict: str = "supported",
+          kept: bool = True) -> dict:
     return {"label": label, "kind": "fact", "text": text, "evidence_ids": list(ids),
             "verdict": verdict, "kept": kept}
 
 
-def answer_rec(retrieved=(), evidence_list=(), claims=(), status="answered", abstained=False, **extra):
-    return {"type": "answer", "status": status, "abstained": abstained, "retrieved": list(retr)}
+def answer_rec(retrieved=(), evidence_list=(), claims=(), status="answered", abstained=False,
+               **extra) -> dict:
+    rec = {
+        "type": "answer", "status": status, "abstained": abstained,
+        "retrieved": list(retrieved), "evidence": list(evidence_list), "claims": list(claims),
+        "timing": {"wall_seconds": 2.0, "cpu_seconds": 1.0},
+        "llm": {"calls": [], "n_calls": 1, "all_timed": True, "llm_seconds": 1.5,
+                "prompt_tokens": 100, "completion_tokens": 20},
+    }
+    rec.update(extra)
+    return rec
+
+
+def impact_rec(files=(), tests=(), graph=False, mapping=(), status="ok", **extra) -> dict:
+    rec = {
+        "type": "impact", "status": status, "graph": graph, "mapping": list(mapping),
+        "files": list(files), "tests": list(tests),
+        "timing": {"wall_seconds": 0.5, "cpu_seconds": 0.4}, "llm": None,
+    }
+    rec.update(extra)
+    return rec

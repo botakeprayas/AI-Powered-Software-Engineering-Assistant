@@ -3,10 +3,10 @@ import json
 
 import pytest
 from experiments_helpers import LABEL, digest_of
-from experiments_metrics_helpers import debug_task, gold, make_item
+from experiments_metrics_helpers import gold, make_item
 from impact_helpers import make_delete_diff, make_diff, make_new_diff
 
-from core.experiments.benchmark import parse_benchmark
+from core.experiments.benchmark import DebugTask, parse_benchmark
 from core.experiments.rundata import RunData
 from core.experiments.testexec import (
     ExecRefused,
@@ -21,7 +21,10 @@ from core.sandbox.config import SandboxConfig
 from core.sandbox.runner import Sandbox
 
 CALC = "def average(items):\n    return sum(items) / len(items)\n"
-FIXED = "def average(items):\n    if not items:\n        return 0\n    return sum(items) / len(items)\n"
+FIXED = (
+    "def average(items):\n    if not items:\n        return 0\n"
+    "    return sum(items) / len(items)\n"
+)
 TEST = (
     "from pkg.calc import average\n\n\n"
     "def test_average_of_empty_list_is_zero():\n    assert average([]) == 0\n"
@@ -33,10 +36,16 @@ TRACEBACK = (
 )
 CONFIG = SandboxConfig(timeout_seconds=60)
 GOOD_DRAFT = "from pkg.calc import average\n\n\ndef test_empty():\n    average([])\n"
+NOT_REPRO = "from pkg.calc import average\n\n\ndef test_ok():\n    average([1, 2])\n"
+WRONG = "from pkg.calc import average\n\n\ndef test_no():\n    assert average([2]) == 5\n"
+BROKEN = "from pkg.calc import nothing_here\n\n\ndef test_no():\n    nothing_here()\n"
+CASES = {NOT_REPRO: "test_not_reproducing", WRONG: "different_failure", BROKEN: "test_broken"}
+NO_OP_PATCH = CALC.replace("def average", "# a comment\ndef average")
 
 
 def draft(code):
-    return {"status": "drafted", "path": "tests/test_regression_x.py", "code": code, "attempts": 1}
+    return {"status": "drafted", "path": "tests/test_regression_x.py", "code": code,
+            "attempts": 1}
 
 
 @pytest.fixture
@@ -51,9 +60,9 @@ def world(tmp_path):
     base.mkdir()
     (base / "fix.diff").write_text(make_diff("pkg/calc.py", CALC, FIXED), encoding="utf-8")
     (base / "tb.txt").write_text(TRACEBACK, encoding="utf-8")
-    task = debug_task(gold("rc", "pkg/calc.py", 2, 2))
-    item = make_item(category="debugging", debug=type(task)(
-        "tb.txt", task.root_cause, "fix.diff", ("tests/test_calc.py",), "injected_bug"))
+    cause = gold("rc", "pkg/calc.py", 2, 2)
+    task = DebugTask("tb.txt", cause, "fix.diff", ("tests/test_calc.py",), "injected_bug")
+    item = make_item(category="debugging", debug=task)
     return root, base, item
 
 
@@ -68,7 +77,8 @@ def test_a_patch_is_applied_inside_the_sandbox_copy_only(world):
 
 def test_a_patch_that_does_not_fit_is_refused_not_forced(world):
     root, _, _ = world
-    other = make_diff("pkg/calc.py", "def average(xs):\n    return 1\n", "def average(xs):\n    return 2\n")
+    old = "def average(xs):\n    return 1\n"
+    other = make_diff("pkg/calc.py", old, old.replace("1", "2"))
     with Sandbox(root, CONFIG) as box:
         with pytest.raises(PatchError, match="does not match"):
             apply_diff(box, other)
@@ -86,10 +96,7 @@ def test_the_gold_patch_must_turn_the_regression_tests_from_failing_to_passing(w
     root, base, item = world
     good = run_gold_sanity(item, root, base, CONFIG)
     assert good == {"ok": True, "reasons": [], "before": "failed", "after": "passed"}
-    (base / "fix.diff").write_text(
-        make_diff("pkg/calc.py", CALC, CALC.replace("def average", "# a comment\ndef average")),
-        encoding="utf-8",
-    )
+    (base / "fix.diff").write_text(make_diff("pkg/calc.py", CALC, NO_OP_PATCH), encoding="utf-8")
     bad = run_gold_sanity(item, root, base, CONFIG)
     assert bad["ok"] is False and "PASS with the gold patch" in bad["reasons"][0]
 
@@ -99,12 +106,7 @@ def test_a_draft_succeeds_only_if_it_fails_before_and_passes_with_the_gold_patch
     verified = execute_draft(draft(GOOD_DRAFT), item, root, base, CONFIG, "ZeroDivisionError")
     assert verified["verdict"] == "verified" and verified["success"] is True
     assert "ZeroDivisionError" in verified["before_tail"]
-    cases = {
-        "from pkg.calc import average\n\n\ndef test_ok():\n    average([1, 2])\n": "test_not_reproducing",
-        "from pkg.calc import average\n\n\ndef test_no():\n    assert average([2]) == 5\n": "different_failure",
-        "from pkg.calc import nothing_here\n\n\ndef test_no():\n    nothing_here()\n": "test_broken",
-    }
-    for code, verdict in cases.items():
+    for code, verdict in CASES.items():
         outcome = execute_draft(draft(code), item, root, base, CONFIG, "ZeroDivisionError")
         assert (outcome["verdict"], outcome["success"]) == (verdict, False), code
 
@@ -149,7 +151,8 @@ def make_run(path, benchmark, tmp_path):
     header = {"run_id": "r1", "systems": ["B3", "B4"],
               "benchmark": {"file_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}}
     answers = [
-        {"type": "answer", "item": "q1", "system": "B3", "repeat": 0, "test_draft": draft(GOOD_DRAFT)},
+        {"type": "answer", "item": "q1", "system": "B3", "repeat": 0,
+         "test_draft": draft(GOOD_DRAFT)},
         {"type": "answer", "item": "q1", "system": "B4", "repeat": 0,
          "test_draft": {"status": "skipped"}},
     ]
@@ -173,11 +176,9 @@ def test_the_whole_test_execution_step_on_a_logged_run(world, tmp_path):
 def test_an_item_whose_gold_patch_does_not_work_is_excluded_not_counted(world, tmp_path):
     root, base, _ = world
     path, benchmark = benchmark_file(world)
-    (base / "fix.diff").write_text(
-        make_diff("pkg/calc.py", CALC, CALC.replace("def average", "# a comment\ndef average")),
-        encoding="utf-8",
-    )
-    result = run_test_execution(make_run(path, benchmark, tmp_path), path, {"toy": root}, CONFIG)
+    (base / "fix.diff").write_text(make_diff("pkg/calc.py", CALC, NO_OP_PATCH), encoding="utf-8")
+    run = make_run(path, benchmark, tmp_path)
+    result = run_test_execution(run, path, {"toy": root}, CONFIG)
     assert result["excluded_items"] == ["q1"] and result["summary"] == {}
     assert all(r["excluded"] and r["success"] is None for r in result["records"])
 

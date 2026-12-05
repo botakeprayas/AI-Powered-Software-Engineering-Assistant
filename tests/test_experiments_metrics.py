@@ -1,6 +1,5 @@
 import pytest
 from experiments_metrics_helpers import (
-    LABEL,
     answer_rec,
     claim,
     debug_task,
@@ -50,7 +49,8 @@ def test_recall_at_k_and_mrr_by_hand():
     assert scores["recall@3"] == pytest.approx(2 / 3)
     assert scores["recall@5"] == scores["recall@10"] == pytest.approx(2 / 3)
     assert scores["mrr"] == 1.0
-    assert retrieval_scores(GOLD, RETRIEVED, ks=(2,)) == {"recall@2": pytest.approx(1 / 3), "mrr": 1.0}
+    short = retrieval_scores(GOLD, RETRIEVED, ks=(2,))
+    assert short == {"recall@2": pytest.approx(1 / 3), "mrr": 1.0}
 
 
 def test_mrr_is_the_reciprocal_of_the_first_relevant_rank():
@@ -102,7 +102,8 @@ def test_unsupported_claims_are_counted_in_all_claims_and_in_kept_claims_separat
 
 def test_unanswerable_questions_score_abstention_not_correctness():
     item = make_item(category="unanswerable")
-    assert answer_scores(item, answer_rec(abstained=True, status="insufficient"))["abstain_correct"] == 1.0
+    abstained = answer_rec(abstained=True, status="insufficient")
+    assert answer_scores(item, abstained)["abstain_correct"] == 1.0
     answered = answer_scores(item, answer_rec(EVIDENCE, EVIDENCE, [claim("F1", ["E1"])]))
     assert answered["abstain_correct"] == 0.0 and "false_abstain" not in answered
     failed = answer_scores(item, answer_rec(status="error"))
@@ -110,7 +111,8 @@ def test_unanswerable_questions_score_abstention_not_correctness():
 
 
 def test_a_wrong_abstention_or_an_error_scores_zero_on_answerable_questions():
-    abstained = answer_scores(cross_item(), answer_rec(RETRIEVED, abstained=True, status="insufficient"))
+    rec = answer_rec(RETRIEVED, abstained=True, status="insufficient")
+    abstained = answer_scores(cross_item(), rec)
     assert abstained["false_abstain"] == 1.0 and abstained["gold_coverage"] == 0.0
     assert abstained["fact_coverage"] == 0.0 and abstained["recall@5"] == pytest.approx(2 / 3)
     failed = answer_scores(cross_item(), answer_rec(status="error"))
@@ -122,7 +124,8 @@ def test_debugging_items_also_score_the_root_cause():
     item = make_item(category="debugging", evidence=[gold("g1", "a.py", 1, 5)],
                      facts=[fact("f1", "g1")], debug=debug_task(gold("rc", "a.py", 3, 3)))
     late = [entry(r, "x.py", 1, 1) for r in (1, 2, 3, 4, 5)] + [entry(6, "a.py", 1, 5)]
-    scores = answer_scores(item, answer_rec(late, [evidence("E1", "a.py", 2, 4)], [claim("F1", ["E1"])]))
+    rec = answer_rec(late, [evidence("E1", "a.py", 2, 4)], [claim("F1", ["E1"])])
+    scores = answer_scores(item, rec)
     assert scores["root_cause_cited"] == 1.0
     assert scores["root_cause_hit@5"] == 0.0 and scores["root_cause_hit@8"] == 1.0
 
@@ -131,8 +134,9 @@ def test_cost_scores_keep_unmeasured_values_as_none():
     timed = cost_scores(answer_rec())
     assert timed["llm_seconds"] == 1.5 and timed["prompt_tokens"] == 100
     assert timed["n_llm_calls"] == 1.0 and timed["wall_seconds"] == 2.0
-    untimed = cost_scores(answer_rec(llm={"calls": [], "n_calls": 2, "all_timed": False,
-                                          "llm_seconds": 3.0, "prompt_tokens": 9}))
+    untimed_llm = {"calls": [], "n_calls": 2, "all_timed": False,
+                   "llm_seconds": 3.0, "prompt_tokens": 9}
+    untimed = cost_scores(answer_rec(llm=untimed_llm))
     assert untimed["llm_seconds"] is None and untimed["prompt_tokens"] is None
     assert untimed["wall_seconds"] == 2.0 and cost_scores(impact_rec())["n_llm_calls"] is None
 
@@ -155,32 +159,33 @@ def file_rows(*pairs):
     return [{"path": p, "rank": n, "status": s} for n, (p, s) in enumerate(pairs, start=1)]
 
 
-def test_rows(*pairs):
+def test_id_rows(*pairs):
     return [{"id": i, "rank": n, "status": s} for n, (i, s) in enumerate(pairs, start=1)]
 
 
-test_rows.__test__ = False  # a builder, not a test
+test_id_rows.__test__ = False  # a builder, not a test
 
 
 def test_impact_precision_and_recall_by_hand():
     item = make_item(category="impact", impact=impact_task(GOLD_FILES, GOLD_TESTS))
     rec = impact_rec(
         file_rows(("f1.py", "known"), ("f2.py", "known"), ("x.py", "inferred")),
-        test_rows(("tests/test_a.py::test_x", "known"), ("tests/test_a.py::test_z", "known"),
-                  ("tests/test_c.py::test_q", "inferred"),
-                  ("tests/test_edit.py::test_changed", "changed")),
+        test_id_rows(("tests/test_a.py::test_x", "known"), ("tests/test_a.py::test_z", "known"),
+                     ("tests/test_c.py::test_q", "inferred"),
+                     ("tests/test_edit.py::test_changed", "changed")),
         graph=True,
     )
     scores = impact_scores(item, rec)
     assert scores["impact_files_p@all"] == pytest.approx(2 / 3)
     assert scores["impact_files_r@all"] == pytest.approx(0.5)
     assert scores["impact_files_f1@all"] == pytest.approx(4 / 7)
-    assert scores["impact_files_r@1"] == pytest.approx(0.25) and scores["impact_files_p@1"] == 1.0
-    assert scores["impact_files_f1@1"] == pytest.approx(0.4)
+    assert scores["impact_files_r@1"] == pytest.approx(0.25)
+    assert scores["impact_files_p@1"] == 1.0 and scores["impact_files_f1@1"] == pytest.approx(0.4)
     assert scores["impact_files_known_p"] == 1.0 and scores["impact_files_known_r"] == 0.5
     assert scores["impact_tests_file_p@all"] == 0.5 and scores["impact_tests_file_r@all"] == 0.5
     assert scores["impact_tests_node_r@all"] == 0.5 and scores["impact_tests_node_r@1"] == 0.5
-    assert scores["impact_tests_known_file_p"] == 1.0 and scores["impact_tests_known_file_r"] == 0.5
+    assert scores["impact_tests_known_file_p"] == 1.0
+    assert scores["impact_tests_known_file_r"] == 0.5
 
 
 def test_baselines_without_a_graph_have_no_known_only_scores():
@@ -201,4 +206,3 @@ def test_a_failed_impact_prediction_has_no_precision_and_zero_recall():
     scores = impact_scores(item, {"status": "error", "timing": {}})
     assert scores["error"] == 1.0 and scores["impact_files_p@all"] is None
     assert scores["impact_files_r@all"] == 0.0 and scores["impact_files_f1@all"] == 0.0
-    assert LABEL.verified

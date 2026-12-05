@@ -17,7 +17,8 @@ def test_the_difference_plot_needs_intervals():
     assert difference_plot(fake_analysis([comp(n=1, low=None, high=None)])) is None
     fig = difference_plot(fake_analysis([comp(primary=True), comp(metric="wall_seconds")]))
     assert isinstance(fig, Figure)
-    assert difference_plot(fake_analysis([comp(), comp(primary=True)]), primary_only=True) is not None
+    both = fake_analysis([comp(), comp(primary=True)])
+    assert difference_plot(both, primary_only=True) is not None
 
 
 def test_the_cost_chart_and_saving_a_png(tmp_path):

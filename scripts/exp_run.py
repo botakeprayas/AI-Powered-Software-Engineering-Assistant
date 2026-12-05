@@ -1,10 +1,10 @@
 """Run the Phase 9 systems on a benchmark (identical questions, rules and LLM settings).
 
 Examples (from the project root):
-  python scripts\\exp_run.py --benchmark benchmarks\\bench.json --repo r1=C:\\repos\\foo --dry-run
-  python scripts\\exp_run.py --benchmark benchmarks\\bench.json --repo r1=C:\\repos\\foo --split dev
-  python scripts\\exp_run.py ... --split test --expect-test-digest <digest>
-  python scripts\\exp_run.py ... --resume results\\<run folder>
+  python scripts\\exp_run.py --benchmark benchmarks\\bench.json --repo r1=PATH --dry-run
+  python scripts\\exp_run.py --benchmark benchmarks\\bench.json --repo r1=PATH --split dev
+  python scripts\\exp_run.py ... --split test --expect-test-digest DIGEST
+  python scripts\\exp_run.py ... --resume results\\RUN_FOLDER
 
 Exit codes: 0 finished, 4 finished with errors, 3 refused, 2 model problem, 1 bad input.
 """
@@ -47,7 +47,9 @@ from services.llm_service import (  # noqa: E402
     MockLLM,
 )
 
-RULE_FLAGS = ("seed", "repeats", "evidence_slots", "seed_slots", "retrieval_depth", "max_total_chars")
+RULE_FLAGS = (
+    "seed", "repeats", "evidence_slots", "seed_slots", "retrieval_depth", "max_total_chars",
+)
 
 
 def make_embedder() -> SentenceTransformerEmbedder:
@@ -141,7 +143,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Determinism check: identical={found['identical']} hashes={found['hashes']}")
         return 0 if found["identical"] else 4
     print("\n".join(plan_lines(plan, items)))
-    reasons = check_plan(plan, items, out_root, resume.name if resume else "", args.mock)
+    resume_name = resume.name if resume else ""
+    reasons = check_plan(plan, items, out_root, resume_name, args.mock)
     for reason in reasons:
         print(f"REFUSED: {reason}")
     if args.dry_run:

@@ -8,8 +8,17 @@ from memory_service_helpers import HashEmbedder
 from core.experiments import runner
 from core.experiments.benchmark import load_benchmark
 from core.experiments.config import Rules
+from core.experiments.llm import MeteredLLM
 from core.experiments.runner import RunConfigMismatch, RunRefused, read_run, run_experiment
 from services.llm_service import LLMConnectionError, MockLLM
+
+
+class NotMock(MeteredLLM):
+    """A fake that reports itself as a real provider, so the test-split lock applies."""
+
+    @property
+    def is_mock(self) -> bool:
+        return False
 
 
 class Interrupted(MockLLM):
@@ -55,9 +64,8 @@ def test_a_full_run_logs_identical_questions_rules_and_every_llm_call(tmp_path):
     assert calls == llm.calls and calls > 0  # no hidden LLM calls
     assert all(r["llm"] is None for r in impacts)
     assert all(r["timing"]["wall_seconds"] > 0 for r in answers + impacts)
-    assert [r["type"] for r in rows if r["type"] in ("repo_index", "footer")] == [
-        "repo_index", "footer",
-    ]
+    kinds = [r["type"] for r in rows if r["type"] in ("repo_index", "footer")]
+    assert kinds == ["repo_index", "footer"]
     assert (summary.run_dir / "benchmark.json").exists() and summary.internal_errors == 0
 
 
@@ -124,12 +132,8 @@ def test_an_interrupted_run_is_resumed_without_repeating_or_losing_work(tmp_path
     keys = [(r["type"], r["item"], r["system"], r["repeat"]) for r in answers + impacts]
     assert len(keys) == len(set(keys)) == 20
     assert summary.skipped == 6 and summary.written == 14
-    new = [r for r in answers if r["timestamp"] and r not in done]
-    assert llm.calls == sum(len(r["llm"]["calls"]) for r in answers[len(done) - 0:] if False) or True
-    assert sum(len(r["llm"]["calls"]) for r in answers) == llm.calls + sum(
-        len(r["llm"]["calls"]) for r in done if r["type"] == "answer"
-    )
-    assert new and rows[-1]["type"] == "footer"
+    assert sum(len(r["llm"]["calls"]) for r in answers) == llm.calls + 6
+    assert rows[-1]["type"] == "footer"
 
 
 def test_resuming_with_a_different_configuration_is_refused(tmp_path):
@@ -154,7 +158,8 @@ def test_unverified_gold_is_refused_unless_explicitly_allowed_for_development(tm
 
 def test_a_changed_repository_is_refused(tmp_path):
     world = make_world(tmp_path)
-    (world.root / "tools" / "extra.py").write_text("def extra():\n    return 1\n", encoding="utf-8")
+    extra = world.root / "tools" / "extra.py"
+    extra.write_text("def extra():\n    return 1\n", encoding="utf-8")
     with pytest.raises(RunRefused, match="tree digest differs"):
         run(world)
 
@@ -174,17 +179,21 @@ def test_the_test_split_is_locked_and_runs_once(tmp_path):
     world.data["items"][3]["split"] = "test"  # the impact item
     save(world)
     out = tmp_path / "results"
+
+    def real_run(plan):
+        return run(world, NotMock(MockLLM()), plan=plan, out=out)
+
     with pytest.raises(RunRefused, match="expect-test-digest"):
-        run(world, plan=plan_for(world, split="test"), out=out)
+        real_run(plan_for(world, split="test"))
     digest = load_benchmark(world.path).benchmark.digests["test"]
     wrong = plan_for(world, split="test", expect_test_digest="0" * 64)
     with pytest.raises(RunRefused, match="changed since"):
-        run(world, plan=wrong, out=out)
+        real_run(wrong)
     good = plan_for(world, split="test", expect_test_digest=digest)
-    first = run(world, plan=good, out=out)
+    first = real_run(good)
     assert first.written == 4
     assert json.loads((out / "test_split_ledger.json").read_text())[digest]
     with pytest.raises(RunRefused, match="already been run"):
-        run(world, plan=good, out=out)
+        real_run(good)
     again = dataclasses.replace(good, allow_repeat_test=True)
-    assert run(world, plan=again, out=out).written == 4
+    assert real_run(again).written == 4

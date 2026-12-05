@@ -1,10 +1,10 @@
 """Compute the Phase 9 metrics from a run folder, export grading sheets, run test execution.
 
 Examples (from the project root):
-  python scripts\\exp_analyze.py metrics --run results\\<run folder>
-  python scripts\\exp_analyze.py grading-export --run results\\<run folder>
-  python scripts\\exp_analyze.py metrics --run ... --grades a.csv --grade-key k.csv
-  python scripts\\exp_analyze.py testexec --run ... --benchmark benchmarks\\bench.json --repo r1=C:\\repos\\foo
+  python scripts\\exp_analyze.py metrics --run results\\RUN_FOLDER
+  python scripts\\exp_analyze.py grading-export --run results\\RUN_FOLDER
+  python scripts\\exp_analyze.py metrics --run RUN --grades a.csv --grade-key k.csv
+  python scripts\\exp_analyze.py testexec --run RUN --benchmark B.json --repo r1=PATH
 
 Exit codes: 0 done, 3 refused, 1 bad input.
 """
@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import json
 import sys
 from pathlib import Path
 
@@ -100,7 +101,9 @@ def cmd_metrics(args: argparse.Namespace) -> int:
         for group, metric in SHOWN:
             entry = result["summary"].get(system, {}).get(group, {}).get(metric)
             if entry is not None:
-                low = "" if entry.get("low") is None else f" [{entry['low']:.2f}-{entry['high']:.2f}]"
+                low = ""
+                if entry.get("low") is not None:
+                    low = f" [{entry['low']:.2f}-{entry['high']:.2f}]"
                 parts.append(f"{group}/{metric}={entry['mean']:.2f}{low}")
         print(f"{system}: " + ("; ".join(parts) or "no metrics"))
     print(f"\nWrote {json_path}\nWrote {csv_path}")
@@ -113,8 +116,14 @@ def cmd_export(args: argparse.Namespace) -> int:
     answers = export_answer_sheet(run, out, args.seed)
     audit = export_audit_sheet(run, out, args.audit_per_system, args.seed)
     print(f"Answer sheet: {answers['rows']} row(s) in {out}\\answer_sheet.csv")
-    print(f"Audit sheet: {audit['rows']} row(s) ({audit['per_system']}); logged without code: {audit['no_code']}")
-    print("Grade the sheets WITHOUT opening answer_key.csv or audit_key.csv. See GRADING_INSTRUCTIONS.txt.")
+    print(
+        f"Audit sheet: {audit['rows']} row(s) ({audit['per_system']}); "
+        f"logged without code: {audit['no_code']}"
+    )
+    print(
+        "Grade the sheets WITHOUT opening answer_key.csv or audit_key.csv. "
+        "See GRADING_INSTRUCTIONS.txt."
+    )
     return 0
 
 
@@ -123,10 +132,10 @@ def cmd_testexec(args: argparse.Namespace) -> int:
     config = load_sandbox_config()
     if args.timeout is not None:
         config = dataclasses.replace(config, timeout_seconds=args.timeout)
-    result = run_test_execution(run, Path(args.benchmark), parse_repos(args.repo), config, lambda s: print(f"  {s}"))
+    result = run_test_execution(
+        run, Path(args.benchmark), parse_repos(args.repo), config, lambda s: print(f"  {s}")
+    )
     target = Path(args.out or Path(args.run) / "testexec.json")
-    import json  # noqa: PLC0415
-
     target.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
     for system, entry in result["summary"].items():
         print(f"{system}: {entry['success']}/{entry['attempted']} succeeded {entry['verdicts']}")

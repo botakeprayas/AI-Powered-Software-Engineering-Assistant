@@ -24,6 +24,7 @@ TRACEBACK = (
     '  File "app.py", line 7, in main\n    return checkout([10, 20], 10)\n'
     "ZeroDivisionError: division by zero\n"
 )
+FIX_DIFF = "--- a/pricing/rates.py\n+++ b/pricing/rates.py\n"
 KNOWN_TESTS = [
     "tests/test_rates.py::test_apply_tax",
     "tests/test_invoice.py::test_invoice_total",
@@ -95,7 +96,7 @@ def make_world(tmp_path: Path) -> SimpleNamespace:
     new = replace_line(old, 8, "    return round(amount * (1 + TAX_RATE), 3)")
     (base / "change.diff").write_text(make_diff("pricing/rates.py", old, new), encoding="utf-8")
     (base / "tb.txt").write_text(TRACEBACK, encoding="utf-8")
-    (base / "fix.diff").write_text("--- a/pricing/rates.py\n+++ b/pricing/rates.py\n", encoding="utf-8")
+    (base / "fix.diff").write_text(FIX_DIFF, encoding="utf-8")
     world = SimpleNamespace(root=root, base=base, path=base / "bench.json", tmp=tmp_path,
                             data=benchmark_data(root), rules=Rules())
     save(world)

@@ -4,11 +4,11 @@ from experiments_run_helpers import make_world
 from memory_service_helpers import HashEmbedder
 
 from core.chat.qa import TRUNCATION_MARKER
+from core.experiments.benchmark import load_benchmark
 from core.experiments.config import Rules
 from core.experiments.llm import MeteredLLM
 from core.experiments.repos import build_repo_context
 from core.experiments.systems import SYSTEMS, answer_item, build_evidence, question_text
-from core.experiments.benchmark import load_benchmark
 from services.llm_service import LLMConnectionError
 
 ABSTAIN = (
@@ -41,7 +41,8 @@ def setup(tmp_path):
 def run(spec, item, repo, replies, rules=None, errors=None, question=None):
     fake = SequenceLLM(replies, errors=errors)
     rules = rules or Rules()
-    out = answer_item(SYSTEMS[spec], item, question or item.question, repo, rules, MeteredLLM(fake))
+    llm = MeteredLLM(fake)
+    out = answer_item(SYSTEMS[spec], item, question or item.question, repo, rules, llm)
     return out, fake
 
 
@@ -63,18 +64,20 @@ def test_a_debugging_question_carries_its_traceback_up_to_the_limit(setup):
     assert text.startswith("Why does the tax step") and "ZeroDivisionError" in text
     short = question_text(bench.item("q005"), world.base, Rules(traceback_chars=20))
     assert len(short) < len(text)
-    assert question_text(bench.item("q001"), world.base, Rules()) == bench.item("q001").question
+    plain = question_text(bench.item("q001"), world.base, Rules())
+    assert plain == bench.item("q001").question
 
 
 def test_every_system_uses_its_own_retrieval_mode(setup):
     _, bench, repo = setup
     item = bench.item("q001")
     outs = {n: run(n, item, repo, [ABSTAIN])[0] for n in ("B1", "B2", "B3")}
-    assert all(r["semantic_score"] is None and r["keyword_rank"] for r in outs["B1"]["retrieved"])
-    assert all(r["semantic_score"] is not None and r["keyword_rank"] is None
-               for r in outs["B2"]["retrieved"])
-    assert any(r["keyword_rank"] and r["semantic_score"] is not None
-               for r in outs["B3"]["retrieved"])
+    keyword = outs["B1"]["retrieved"]
+    assert all(r["semantic_score"] is None and r["keyword_rank"] for r in keyword)
+    semantic = outs["B2"]["retrieved"]
+    assert all(r["semantic_score"] is not None and r["keyword_rank"] is None for r in semantic)
+    hybrid = outs["B3"]["retrieved"]
+    assert any(r["keyword_rank"] and r["semantic_score"] is not None for r in hybrid)
 
 
 def test_all_systems_get_the_same_question_rules_and_llm_options(setup):
@@ -88,7 +91,8 @@ def test_all_systems_get_the_same_question_rules_and_llm_options(setup):
     options = [o["llm"]["calls"][0]["options"] for o in outs]
     assert all(o == options[0] for o in options) and options[0]["temperature"] == 0.0
     assert fake.systems[0] == fake.systems[1] == fake.systems[2] == fake.systems[4]
-    assert "CALL GRAPH CONTEXT" in fake.systems[3] and "CALL GRAPH CONTEXT" not in fake.systems[0]
+    assert "CALL GRAPH CONTEXT" in fake.systems[3]
+    assert "CALL GRAPH CONTEXT" not in fake.systems[0]
     assert all(item.question in prompt for prompt in fake.prompts)
     assert all(len(o["evidence"]) <= rules.evidence_slots for o in outs)
     keys = [[e["key"] for e in o["evidence"]] for o in outs]
@@ -112,9 +116,8 @@ def test_graph_expansion_adds_only_confirmed_neighbours_within_the_same_budget(s
     assert len(out["evidence"]) <= 4 and len(seeds) <= 2
     assert {a["key"] for a in added} <= neighbours and all("via" in a for a in added)
     assert bool(added) == bool(neighbours)
-    assert [r["source"] for r in out["retrieved"]][: len(out["evidence"])] == [
-        e["source"] for e in out["evidence"]
-    ]
+    order = [r["source"] for r in out["retrieved"]][: len(out["evidence"])]
+    assert order == [e["source"] for e in out["evidence"]]
     assert ("via call graph" in fake.prompts[0]) == bool(added)
 
 
