@@ -25,8 +25,8 @@ answer sheet: for each row, compare the ANSWER with the REQUIRED FACTS and the g
   correct    every required fact is stated correctly, and nothing in the answer is wrong
   partial    some required facts are stated correctly, or all are stated with a small error
   incorrect  the key facts are missing or wrong, or the answer contradicts the code
-  Judge the claims, not the style. A claim that cites the right place but says something false
-  is wrong. Use the repository at the pinned commit if you need to check.
+  Judge the claims, not the style. A claim that cites the right place but says something
+  false is wrong. Use the repository at the pinned commit if you need to check.
 
 audit sheet: for each row, decide whether the CITED CODE supports the CLAIM.
   supported / partial / not_supported / unclear (use unclear sparingly)
@@ -83,15 +83,23 @@ def export_answer_sheet(run: RunData, out_dir: Path, seed: int = 0) -> dict:
     for number, (item, rec) in enumerate(entries, start=1):
         row_id = f"a{number:03d}"
         facts = " || ".join(f"{f.id}: {f.text}" for f in item.facts)
-        sheet.append([row_id, item.question, facts, " || ".join(item.forbidden),
-                      gold_locations(item), answer_text(rec), "", ""])
+        forbidden = " || ".join(item.forbidden)
+        sheet.append([
+            row_id, item.question, facts, forbidden, gold_locations(item),
+            answer_text(rec), "", "",
+        ])
         key.append([row_id, rec["item"], rec["system"], rec["repeat"]])
-    _write_csv(out_dir / "answer_sheet.csv",
-               ["row", "question", "required_facts", "forbidden_claims", "gold_locations",
-                "answer", "grade", "notes"], sheet)
+    header = ["row", "question", "required_facts", "forbidden_claims", "gold_locations",
+              "answer", "grade", "notes"]
+    _write_csv(out_dir / "answer_sheet.csv", header, sheet)
     _write_csv(out_dir / "answer_key.csv", ["row", "item", "system", "repeat"], key)
     (out_dir / "GRADING_INSTRUCTIONS.txt").write_text(INSTRUCTIONS, encoding="utf-8")
     return {"rows": len(sheet), "dir": str(out_dir)}
+
+
+def _excerpt(entry: dict) -> str:
+    code = entry.get("code", "(code was not logged)")[:CODE_CHARS]
+    return f"{entry['file']}:{entry['start']}-{entry['end']}\n{code}"
 
 
 def export_audit_sheet(run: RunData, out_dir: Path, per_system: int = 15, seed: int = 0) -> dict:
@@ -105,25 +113,26 @@ def export_audit_sheet(run: RunData, out_dir: Path, per_system: int = 15, seed: 
     rng = random.Random(seed)
     chosen = []
     for system in sorted(by_system):
-        pool = sorted(by_system[system], key=lambda c: (c[0]["item"], c[0]["repeat"], c[1]["label"]))
+        pool = sorted(
+            by_system[system], key=lambda c: (c[0]["item"], c[0]["repeat"], c[1]["label"])
+        )
         chosen += rng.sample(pool, min(per_system, len(pool)))
     rng.shuffle(chosen)
     sheet, key = [], []
     missing_code = 0
     for number, (rec, claim) in enumerate(chosen, start=1):
         row_id = f"c{number:03d}"
-        cited = [e for e in cited_evidence(rec) if e["id"] in claim.get("evidence_ids", [])]
+        wanted = claim.get("evidence_ids", [])
+        cited = [e for e in cited_evidence(rec) if e["id"] in wanted]
         if any("code" not in e for e in cited):
             missing_code += 1
-        code = "\n---\n".join(
-            f"{e['file']}:{e['start']}-{e['end']}\n{e.get('code', '(code was not logged)')[:CODE_CHARS]}"
-            for e in cited
-        )
+        code = "\n---\n".join(_excerpt(e) for e in cited)
         sheet.append([row_id, claim["text"], code or "(no cited code)", "", ""])
         key.append([row_id, rec["item"], rec["system"], rec["repeat"], claim["label"]])
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    _write_csv(out_dir / "audit_sheet.csv", ["row", "claim", "cited_code", "judgment", "notes"], sheet)
+    header = ["row", "claim", "cited_code", "judgment", "notes"]
+    _write_csv(out_dir / "audit_sheet.csv", header, sheet)
     _write_csv(out_dir / "audit_key.csv", ["row", "item", "system", "repeat", "label"], key)
     (out_dir / "GRADING_INSTRUCTIONS.txt").write_text(INSTRUCTIONS, encoding="utf-8")
     counts = Counter(k[2] for k in key)
@@ -177,7 +186,8 @@ def read_answer_grades(sheet: Path, key: Path) -> tuple[dict, list[str]]:
 
 
 def read_audit_grades(sheet: Path, key: Path) -> tuple[dict, list[str]]:
-    return read_grades(sheet, key, "judgment", AUDIT_GRADES, ("item", "system", "repeat", "label"))
+    columns = ("item", "system", "repeat", "label")
+    return read_grades(sheet, key, "judgment", AUDIT_GRADES, columns)
 
 
 def audit_summary(grades: dict) -> dict:
@@ -190,6 +200,9 @@ def audit_summary(grades: dict) -> dict:
             "sampled": sum(counts.values()), "judged": judged, "unclear": counts["unclear"],
             "counts": {g: counts[g] for g in AUDIT_GRADES},
             "not_supported_rate": wilson_interval(counts["not_supported"], judged),
-            "note": "claims from the same question are not independent, so the interval is optimistic",
+            "note": (
+                "claims from the same question are not independent, "
+                "so the interval is optimistic"
+            ),
         }
     return result

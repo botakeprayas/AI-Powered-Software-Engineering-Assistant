@@ -25,15 +25,17 @@ MB = 1024 * 1024
 
 def _run(command: list[str], timeout: float = 5.0) -> str | None:
     try:
-        proc = subprocess.run(command, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=timeout, check=False)
+        proc = subprocess.run(
+            command, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=timeout, check=False,
+        )
     except (OSError, subprocess.SubprocessError):
         return None
     return proc.stdout if proc.returncode == 0 else None
 
 
 def parse_tasklist_csv(text: str) -> list[tuple[str, int, int]]:
-    """(name, pid, memory bytes) from `tasklist /FO CSV /NH`. The memory column looks like '123,456 K'."""
+    """(name, pid, memory bytes) from `tasklist /FO CSV /NH`; memory looks like '123,456 K'."""
     found = []
     for row in csv.reader(io.StringIO(text)):
         if len(row) < 5:
@@ -95,7 +97,8 @@ def ollama_rss_bytes() -> int | None:
         return total if seen else None
     if os.name == "nt":
         out = _run(["tasklist", "/FO", "CSV", "/NH"])
-        rows = [r for r in (parse_tasklist_csv(out) if out else []) if r[0].lower().startswith("ollama")]
+        parsed = parse_tasklist_csv(out) if out else []
+        rows = [r for r in parsed if r[0].lower().startswith("ollama")]
         return sum(r[2] for r in rows) if rows else None
     return None
 
@@ -103,8 +106,9 @@ def ollama_rss_bytes() -> int | None:
 def gpu_stats() -> tuple[float, float] | None:
     if shutil.which("nvidia-smi") is None:
         return None
-    out = _run(["nvidia-smi", "--query-gpu=memory.used,utilization.gpu",
-                "--format=csv,noheader,nounits"])
+    out = _run([
+        "nvidia-smi", "--query-gpu=memory.used,utilization.gpu", "--format=csv,noheader,nounits",
+    ])
     return parse_nvidia_smi(out) if out else None
 
 
@@ -160,15 +164,19 @@ class ResourceSampler:
         def peak(values):
             return max(values) if values else None
 
+        mean_util = sum(self._gpu_util) / len(self._gpu_util) if self._gpu_util else None
         return {
             "samples": max(len(self._python), len(self._ollama), len(self._gpu_mem)),
             "interval_seconds": self.interval,
             "peak_python_rss_mb": peak(self._python),
             "peak_ollama_rss_mb": peak(self._ollama),
             "peak_gpu_mem_mib": peak(self._gpu_mem),
-            "mean_gpu_util_pct": sum(self._gpu_util) / len(self._gpu_util) if self._gpu_util else None,
+            "mean_gpu_util_pct": mean_util,
             "max_gpu_util_pct": peak(self._gpu_util),
-            "note": "GPU numbers cover the whole GPU, not only this process; GPU time is not measured",
+            "note": (
+                "GPU numbers cover the whole GPU, not only this process; "
+                "GPU time is not measured"
+            ),
         }
 
 
@@ -176,16 +184,23 @@ class SampledMeteredLLM(MeteredLLM):
     """A MeteredLLM that samples resources during each call and stores the summary in the
     call record's options["resources"]."""
 
-    def __init__(self, inner: LLMService, sampler_factory: Callable[[], ResourceSampler] = ResourceSampler) -> None:
+    def __init__(
+        self, inner: LLMService,
+        sampler_factory: Callable[[], ResourceSampler] = ResourceSampler,
+    ) -> None:
         super().__init__(inner)
         self._factory = sampler_factory
 
-    def generate(self, prompt: str, *, system: str | None = None, temperature: float = 0.1,
-                 max_tokens: int = 800) -> LLMResponse:
+    def generate(
+        self, prompt: str, *, system: str | None = None, temperature: float = 0.1,
+        max_tokens: int = 800,
+    ) -> LLMResponse:
         sampler = self._factory()
         sampler.start()
         try:
-            return super().generate(prompt, system=system, temperature=temperature, max_tokens=max_tokens)
+            return super().generate(
+                prompt, system=system, temperature=temperature, max_tokens=max_tokens
+            )
         finally:
             summary = sampler.stop()
             if self.calls:

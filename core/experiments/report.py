@@ -37,21 +37,30 @@ from core.experiments.tables import (
     write_table,
 )
 
-RELATED_STARTER = """\
-Title-level starting list from six searches. **None of these was read in full for this report.
-Read each one before citing it.**
-
-| Work | Why it matters here |
-|---|---|
-| RepoCoder (iterative retrieval and generation, repository-level completion) | retrieval-augmented repository code generation, a different task |
-| GraphCodeBERT (code representations with data flow) | structure-aware code representations |
-| SWE-bench (resolving real GitHub issues) | the standard patch-level benchmark |
-| GraphCoder, CodeRAG, RANGER | graph-based retrieval for repository generation: graph expansion alone is not new |
-| SWE-QA (repository-level code question answering) | the closest benchmark for the question-answering half |
-| Musco et al. (call-graph impact prediction, mutation testing) | ground truth from executed changes; precision next to recall |
-| Ripple (intent-aware impact analysis with LLMs, ICSE 2026) | an LLM-based competitor for the impact half |
-| Dataset and preliminary study of GPT-5 for code-change impact analysis | exact-match scoring of LLM impact predictions |
-"""
+RELATED_INTRO = (
+    "Title-level starting list from six searches. **None of these was read in full for this "
+    "report. Read each one before citing it.**"
+)
+RELATED_WORKS = (
+    ("RepoCoder (iterative retrieval and generation, repository-level completion)",
+     "retrieval-augmented repository code generation, a different task"),
+    ("GraphCodeBERT (code representations with data flow)",
+     "structure-aware code representations"),
+    ("SWE-bench (resolving real GitHub issues)", "the standard patch-level benchmark"),
+    ("GraphCoder, CodeRAG, RANGER",
+     "graph-based retrieval for repository generation: graph expansion alone is not new"),
+    ("SWE-QA (repository-level code question answering)",
+     "the closest benchmark for the question-answering half"),
+    ("Musco et al. (call-graph impact prediction, mutation testing)",
+     "ground truth from executed changes; precision next to recall"),
+    ("Ripple (intent-aware impact analysis with LLMs, ICSE 2026)",
+     "an LLM-based competitor for the impact half"),
+    ("Dataset and preliminary study of GPT-5 for code-change impact analysis",
+     "exact-match scoring of LLM impact predictions"),
+)
+RELATED_STARTER = (
+    RELATED_INTRO + "\n\n" + md_table(["Work", "Why it matters here"], RELATED_WORKS) + "\n"
+)
 
 LIMITATIONS = (
     "Results hold for these repositories, this benchmark, one local model and one machine.",
@@ -76,6 +85,9 @@ LIMITATIONS = (
     "Intervals are percentile bootstrap intervals over items. Only the four primary comparisons "
     "are confirmatory. Everything else is exploratory and not corrected for multiple testing.",
 )
+CASE_HEADER = [
+    "item", "category", "outcome", "metric", "first", "second", "tags (hints)", "question",
+]
 
 
 def development_reasons(analysis: dict) -> list[str]:
@@ -123,10 +135,6 @@ def case_rows(cases: list[dict], outcomes: tuple[str, ...]) -> list[list]:
     ]
 
 
-CASE_HEADER = ["item", "category", "outcome", "metric", "first", "second", "tags (hints)",
-               "question"]
-
-
 def block(out: Path, name: str, header: list, rows: list[list], empty: str) -> str:
     return write_table(out / "tables", name, header, rows) if rows else empty
 
@@ -137,8 +145,13 @@ def determinism_lines(analysis: dict) -> list[str]:
         return ["Nondeterminism was **not measured** (single repeat). Run with `--repeats 3`."]
     lines = [f"Seed {found['seed']}; Ollama {found['ollama']}."]
     for system, entry in found["systems"].items():
-        text = f"- {system}: {entry['stable']} of {entry['items_repeated']} repeated item(s) stable"
-        lines.append(text + (f"; unstable: {', '.join(entry['unstable'])}" if entry["unstable"] else ""))
+        text = (
+            f"- {system}: {entry['stable']} of {entry['items_repeated']} "
+            "repeated item(s) stable"
+        )
+        if entry["unstable"]:
+            text += f"; unstable: {', '.join(entry['unstable'])}"
+        lines.append(text)
     return lines
 
 
@@ -167,39 +180,56 @@ def build_report(
         out_lines += [f"> - {reason}" for reason in reasons] + [""]
     for warning in analysis["warnings"]:
         out_lines.append(f"- WARNING: {warning}")
-    out_lines += ["", "## 1. Question and design", "",
-                  "Does combining hybrid retrieval, dependency-graph expansion and "
-                  "source-grounded answer validation improve cross-file answer accuracy and "
-                  "change-impact recall compared with semantic RAG alone?", ""]
-    descriptions = [[s, SYSTEMS[s].description if s in SYSTEMS else "?"] for s in run["systems"]]
+    out_lines += [
+        "", "## 1. Question and design", "",
+        "Does combining hybrid retrieval, dependency-graph expansion and source-grounded answer "
+        "validation improve cross-file answer accuracy and change-impact recall compared with "
+        "semantic RAG alone?", "",
+    ]
+    descriptions = [
+        [s, SYSTEMS[s].description if s in SYSTEMS else "?"] for s in run["systems"]
+    ]
     out_lines += [md_table(["system", "description"], descriptions), ""]
     rules = [[k, v] for k, v in (run.get("rules") or {}).items()]
     out_lines += ["Rules identical for every system:", "", md_table(["rule", "value"], rules), ""]
     out_lines += ["## 2. Reproducibility", ""]
     bench = run.get("benchmark") or {}
     env = run.get("environment") or {}
-    facts = [["run id", run.get("run_id")], ["fingerprint", run.get("fingerprint")],
-             ["benchmark", bench.get("name")], ["benchmark file sha256", bench.get("file_sha256")],
-             ["split digests", bench.get("digests")], ["repositories", run.get("repos")],
-             ["model", run.get("llm")], ["ollama", run.get("ollama")],
-             ["embedding model", run.get("embedding_model")],
-             ["project commit", env.get("project_commit")],
-             ["project tree dirty", env.get("project_dirty")], ["python", env.get("python")],
-             ["platform", env.get("platform")], ["packages", env.get("packages")],
-             ["bootstrap seed / resamples", f"{analysis['seed']} / {analysis['resamples']}"]]
+    facts = [
+        ["run id", run.get("run_id")],
+        ["fingerprint", run.get("fingerprint")],
+        ["benchmark", bench.get("name")],
+        ["benchmark file sha256", bench.get("file_sha256")],
+        ["split digests", bench.get("digests")],
+        ["repositories", run.get("repos")],
+        ["model", run.get("llm")],
+        ["ollama", run.get("ollama")],
+        ["embedding model", run.get("embedding_model")],
+        ["project commit", env.get("project_commit")],
+        ["project tree dirty", env.get("project_dirty")],
+        ["python", env.get("python")],
+        ["platform", env.get("platform")],
+        ["packages", env.get("packages")],
+        ["bootstrap seed / resamples", f"{analysis['seed']} / {analysis['resamples']}"],
+    ]
     out_lines += [md_table(["fact", "value"], facts), ""]
-    out_lines += ["## 3. Primary comparisons (confirmatory)", "",
-                  "Fixed before any test run. A verdict of improvement or regression means the "
-                  "95% paired bootstrap interval excludes 0.", ""]
+    out_lines += [
+        "## 3. Primary comparisons (confirmatory)", "",
+        "Fixed before any test run. A verdict of improvement or regression means the 95% paired "
+        "bootstrap interval excludes 0.", "",
+    ]
     out_lines += primary_lines(analysis, first, second) + [""]
     header, rows = comparison_rows(analysis, True)
-    out_lines += [block(out, "primary_comparisons", header, rows, "No primary comparison computed."), ""]
+    empty = "No primary comparison computed."
+    out_lines += [block(out, "primary_comparisons", header, rows, empty), ""]
     out_lines += ["## 4. Results by question type", ""]
     for group in GROUP_ORDER:
         header, rows = summary_rows(analysis, group)
         if rows:
-            out_lines += [f"### {GROUP_TITLES[group]}", "",
-                          block(out, f"summary_{group}", header, rows, ""), ""]
+            out_lines += [
+                f"### {GROUP_TITLES[group]}", "",
+                block(out, f"summary_{group}", header, rows, ""), "",
+            ]
     out_lines += ["## 5. Test execution against the gold patches", ""]
     header, rows = testexec_rows(analysis)
     out_lines += [block(out, "test_execution", header, rows, "Test execution was not run."), ""]
@@ -209,25 +239,32 @@ def build_report(
     out_lines += [f"## 7. Regressions: where {first} was worse than {second}", ""]
     regressions = [c for c in analysis["comparisons"] if verdict(c) == "regression"]
     if regressions:
-        wanted = {id(c) for c in regressions}
-        header, rows = comparison_rows(
-            {"comparisons": [{**c, "primary": False} for c in analysis["comparisons"]
-                             if id(c) in wanted]}, False)
-        out_lines += ["Comparisons whose interval excludes 0 in the unfavorable direction:", "",
-                      block(out, "regressions", header, rows, ""), ""]
+        only = {"comparisons": [{**c, "primary": False} for c in regressions]}
+        header, rows = comparison_rows(only, False)
+        out_lines += [
+            "Comparisons whose interval excludes 0 in the unfavorable direction:", "",
+            block(out, "regressions", header, rows, ""), "",
+        ]
     else:
-        out_lines += ["No comparison shows a regression with an interval that excludes 0. "
-                      "Item-level losses below still matter.", ""]
+        out_lines += [
+            "No comparison shows a regression with an interval that excludes 0. "
+            "Item-level losses below still matter.", "",
+        ]
     losses = case_rows(cases, ("loss", "missing"))
-    out_lines += [f"Every item where {first} scored below {second} on its primary metric "
-                  f"({len(losses)}), with heuristic diagnosis tags:", "",
-                  block(out, "item_losses", CASE_HEADER, losses, "No item-level losses."), ""]
+    out_lines += [
+        f"Every item where {first} scored below {second} on its primary metric "
+        f"({len(losses)}), with heuristic diagnosis tags:", "",
+        block(out, "item_losses", CASE_HEADER, losses, "No item-level losses."), "",
+    ]
     counts = tag_counts(cases)
     if counts:
-        out_lines += ["Tag counts for the losses: " + ", ".join(f"{k}={v}" for k, v in counts.items()), ""]
+        listed = ", ".join(f"{k}={v}" for k, v in counts.items())
+        out_lines += [f"Tag counts for the losses: {listed}", ""]
     sampled = case_rows(cases, ("win", "tie_both_fail", "tie_both_ok"))
-    out_lines += ["A seeded sample of wins and ties:", "",
-                  block(out, "item_samples", CASE_HEADER, sampled, "none"), ""]
+    out_lines += [
+        "A seeded sample of wins and ties:", "",
+        block(out, "item_samples", CASE_HEADER, sampled, "none"), "",
+    ]
     out_lines += ["## 8. Exploratory comparisons (not corrected for multiple testing)", ""]
     header, rows = comparison_rows(analysis, False)
     out_lines += [block(out, "exploratory_comparisons", header, rows, "none"), ""]
@@ -235,7 +272,8 @@ def build_report(
     header, rows = cost_rows(analysis)
     out_lines += [md_table(header, rows), ""]
     header, rows = resource_rows(analysis)
-    out_lines += [block(out, "resources", header, rows, "No sampled resource pass was run."), ""]
+    empty = "No sampled resource pass was run."
+    out_lines += [block(out, "resources", header, rows, empty), ""]
     out_lines += ["## 10. Determinism", ""] + determinism_lines(analysis) + [""]
     if figures:
         out_lines += ["## 11. Figures", ""] + [f"![{Path(f).stem}]({f})" for f in figures] + [""]
@@ -248,10 +286,11 @@ def build_report(
 def make_figures(analysis: dict, out: Path) -> list[str]:
     folder = out / "figures"
     saved: list[str] = []
-    jobs = [(f"bars_{g}.png", metric_bars(analysis, g, GROUP_METRICS[g], GROUP_TITLES[g]))
-            for g in GROUP_ORDER]
-    jobs += [("differences.png", difference_plot(analysis)),
-             ("cost.png", cost_bars(analysis))]
+    jobs = [
+        (f"bars_{g}.png", metric_bars(analysis, g, GROUP_METRICS[g], GROUP_TITLES[g]))
+        for g in GROUP_ORDER
+    ]
+    jobs += [("differences.png", difference_plot(analysis)), ("cost.png", cost_bars(analysis))]
     for name, fig in jobs:
         if fig is not None:
             save_figure(fig, folder / name)
@@ -260,8 +299,9 @@ def make_figures(analysis: dict, out: Path) -> list[str]:
 
 
 def write_report(
-    run_dir: str | Path, analysis_path: str | Path | None = None, out_dir: str | Path | None = None,
-    first: str = "B4", second: str = "B2", seed: int = 0, novelty_text: str = "",
+    run_dir: str | Path, analysis_path: str | Path | None = None,
+    out_dir: str | Path | None = None, first: str = "B4", second: str = "B2",
+    seed: int = 0, novelty_text: str = "",
 ) -> dict:
     run_dir = Path(run_dir)
     path = Path(analysis_path) if analysis_path else run_dir / "analysis.json"
@@ -279,5 +319,7 @@ def write_report(
     text = build_report(analysis, cases, figures, out, first, second, novelty_text)
     report_path = out / "report.md"
     report_path.write_text(text, encoding="utf-8")
-    return {"report": report_path, "cases": cases_path, "figures": figures,
-            "development": bool(development_reasons(analysis))}
+    return {
+        "report": report_path, "cases": cases_path, "figures": figures,
+        "development": bool(development_reasons(analysis)),
+    }

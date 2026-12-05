@@ -107,9 +107,13 @@ def run_gold_sanity(item: Item, root: Path, base_dir: Path, config: SandboxConfi
         return {"ok": False, "reasons": [str(exc)], "before": None, "after": None}
     reasons = []
     if before.status != "failed":
-        reasons.append(f"the regression tests do not FAIL on the buggy code (status: {before.status})")
+        reasons.append(
+            f"the regression tests do not FAIL on the buggy code (status: {before.status})"
+        )
     if after.status != "passed":
-        reasons.append(f"the regression tests do not PASS with the gold patch (status: {after.status})")
+        reasons.append(
+            f"the regression tests do not PASS with the gold patch (status: {after.status})"
+        )
     return {"ok": not reasons, "reasons": reasons, "before": before.status, "after": after.status}
 
 
@@ -120,7 +124,8 @@ def execute_draft(
     """Run one logged test draft before and after the gold patch."""
     if not draft or draft.get("status") != "drafted" or not draft.get("code"):
         status = (draft or {}).get("status", "missing")
-        return {"verdict": "no_test", "success": False, "reasons": [f"no usable test draft ({status})"]}
+        reasons = [f"no usable test draft ({status})"]
+        return {"verdict": "no_test", "success": False, "reasons": reasons}
     path = draft["path"]
     try:
         diff = (Path(base_dir) / item.debug.gold_patch_file).read_text(encoding="utf-8-sig")
@@ -167,7 +172,8 @@ def run_test_execution(
     reasons: list[str] = []
     if not benchmark_matches(run.header, benchmark_path):
         reasons.append("the benchmark file changed since the run (its hash differs)")
-    reasons += [str(p) for p in check_against_repos(run.benchmark, repo_roots, base_dir) if p.severity == "error"]
+    problems = check_against_repos(run.benchmark, repo_roots, base_dir)
+    reasons += [str(p) for p in problems if p.severity == "error"]
     if reasons:
         raise ExecRefused(reasons)
     items = run.items
@@ -190,23 +196,31 @@ def run_test_execution(
             continue
         if progress:
             progress(f"{rec['item']} {rec['system']}")
-        outcome = execute_draft(rec.get("test_draft"), item, Path(repo_roots[item.repo]), base_dir,
-                                config, exception_for(item, base_dir))
-        records.append({**base, "excluded": False, "draft_status": (rec.get("test_draft") or {}).get("status"), **outcome})
+        draft = rec.get("test_draft")
+        outcome = execute_draft(
+            draft, item, Path(repo_roots[item.repo]), base_dir, config,
+            exception_for(item, base_dir),
+        )
+        draft_status = (draft or {}).get("status")
+        records.append({**base, "excluded": False, "draft_status": draft_status, **outcome})
     summary: dict = {}
     for system in run.systems:
         mine = [r for r in records if r["system"] == system and not r["excluded"]]
         if mine:
             wins = sum(1 for r in mine if r["success"])
-            summary[system] = {"attempted": len(mine), "success": wins, "rate": wins / len(mine),
-                               "verdicts": dict(Counter(r["verdict"] for r in mine))}
+            summary[system] = {
+                "attempted": len(mine), "success": wins, "rate": wins / len(mine),
+                "verdicts": dict(Counter(r["verdict"] for r in mine)),
+            }
     return {
         "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "run_id": run.header.get("run_id"), "sandbox_timeout": config.timeout_seconds,
         "sanity": sanity, "records": records, "summary": summary,
         "excluded_items": [i for i, s in sanity.items() if not s["ok"]],
-        "note": "success = fails on the buggy code with the reported exception AND passes with the gold patch; "
-                "a missing draft counts as a failure",
+        "note": (
+            "success = fails on the buggy code with the reported exception AND passes with "
+            "the gold patch; a missing draft counts as a failure"
+        ),
     }
 
 
