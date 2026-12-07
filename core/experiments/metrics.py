@@ -10,8 +10,8 @@ from collections.abc import Sequence
 from core.experiments.benchmark import Item
 
 KS = (1, 3, 5, 8, 10)
-IMPACT_NS = (3, 5, 10, 0)  # 0 = the whole stored list
-TEST_NS = (5, 10, 0)
+IMPACT_NS = (1, 3, 5, 8, 10, 0)
+TEST_NS = (1, 5, 10, 0)
 CLAIM_COUNTS = ("claims_total", "claims_unsupported", "kept_claims", "kept_unsupported")
 
 
@@ -128,18 +128,19 @@ def prf(
 ) -> tuple[float | None, float | None, float | None]:
     """Precision, recall and F1. Precision is None when nothing was predicted."""
     pred = list(dict.fromkeys(predicted))
+    if not gold:
+        return (1.0 if pred else None, None, None)
     hits = sum(1 for p in pred if p in gold)
     precision = hits / len(pred) if pred else None
     recall = hits / len(gold) if gold else None
-    if not gold:
-        return precision, None, None
+
     if hits == 0:
         return precision, recall, 0.0
     return precision, recall, 2 * precision * recall / (precision + recall)
 
 
 def _put(scores: dict, stem: str, values: tuple, suffix: str = "") -> None:
-    """stem 'impact_files' + suffix '@5' -> impact_files_p@5, impact_files_r@5, impact_files_f1@5."""
+    """Add the precision, recall and F1 scores for one stem and suffix."""
     for kind, value in zip(("p", "r", "f1"), values, strict=True):
         scores[f"{stem}_{kind}{suffix}"] = value
 

@@ -47,8 +47,14 @@ from services.llm_service import (  # noqa: E402
     MockLLM,
 )
 
-RULE_FLAGS = ("seed", "repeats", "evidence_slots", "seed_slots", "retrieval_depth", "max_total_chars")
-
+RULE_FLAGS = (
+    "seed",
+    "repeats",
+    "evidence_slots",
+    "seed_slots",
+    "retrieval_depth",
+    "max_total_chars",
+)
 
 def make_embedder() -> SentenceTransformerEmbedder:
     return SentenceTransformerEmbedder(embedding_model_name())
