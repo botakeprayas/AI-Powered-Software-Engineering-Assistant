@@ -36,7 +36,8 @@ def build_run(api, analyzed=True):
 
 
 def validate(api, **extra):
-    return api.client.post("/v1/eval/benchmarks/validate", json={"benchmark": "bench.json", **extra})
+    body = {"benchmark": "bench.json", **extra}
+    return api.client.post("/v1/eval/benchmarks/validate", json=body)
 
 
 def test_benchmarks_are_listed_and_validated_against_the_real_repository(api):
@@ -103,7 +104,9 @@ def test_an_unanalyzed_run_and_a_missing_report_say_what_to_do(api):
 
 def test_run_ids_cannot_escape_the_results_folder(api):
     build_run(api)
-    assert api.client.get("/v1/eval/runs/..").status_code == 422
-    assert api.client.get("/v1/eval/runs/.hidden").status_code == 422
+    # A bare ".." never reaches the server: the HTTP client turns it into "/v1/eval/".
+    # What the server checks is the id pattern, which must start with a letter or digit.
+    for bad_id in (".hidden", "..bad", "-start", "x" * 90):
+        assert api.client.get(f"/v1/eval/runs/{bad_id}").status_code == 422
     unknown = api.client.get("/v1/eval/runs/nothing-here")
     assert unknown.status_code == 404 and unknown.json()["error"]["code"] == "run_not_found"

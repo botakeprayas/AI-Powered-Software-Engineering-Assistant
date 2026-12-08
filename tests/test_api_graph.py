@@ -34,18 +34,21 @@ def test_the_graph_summary_describes_the_stored_graph(api, repo_id):
 def test_symbols_can_be_searched_by_name_or_file(api, repo_id):
     found = get(api, repo_id, "symbols", q="apply_tax").json()
     assert found["total"] >= 1 and found["symbols"][0]["key"] == TAX
-    assert (found["symbols"][0]["start_line"], found["symbols"][0]["end_line"]) == (6, 8)
+    first = found["symbols"][0]
+    assert (first["start_line"], first["end_line"]) == (6, 8)
     by_file = get(api, repo_id, "symbols", q="shop/").json()
     assert {s["file"].split("/")[0] for s in by_file["symbols"]} == {"shop"}
     everything = get(api, repo_id, "symbols", limit=3).json()
-    assert everything["total"] == 15 and everything["truncated"] and len(everything["symbols"]) == 3
+    assert everything["total"] == 15 and everything["truncated"]
+    assert len(everything["symbols"]) == 3
 
 
 def test_neighbors_show_callers_and_callees_with_their_certainty(api, repo_id):
     body = get(api, repo_id, "neighbors", symbol=TAX).json()
     assert {"invoice_total", "tax_only"} <= labels(body["callers"])
     assert all(r["certainty"] == "confirmed" for r in body["callers"])
-    assert {r["line"] for r in body["callers"] if r["source_label"] == "invoice_total"} == {8}
+    from_total = [r for r in body["callers"] if r["source_label"] == "invoice_total"]
+    assert {r["line"] for r in from_total} == {8}
     callees = get(api, repo_id, "neighbors", symbol=INVOICE_TOTAL).json()["callees"]
     assert {"apply_discount", "apply_tax"} <= {r["target_label"] for r in callees}
     assert "NOT confirmed" in body["note"]
@@ -53,7 +56,8 @@ def test_neighbors_show_callers_and_callees_with_their_certainty(api, repo_id):
 
 def test_an_uncertain_call_is_never_reported_as_confirmed(api, repo_id):
     body = get(api, repo_id, "neighbors", symbol=SHOW).json()
-    rows = [r for r in body["callers"] + body["possible_callers"] if r["source_label"] == "print_receipt"]
+    candidates = body["callers"] + body["possible_callers"]
+    rows = [r for r in candidates if r["source_label"] == "print_receipt"]
     assert rows and all(r["certainty"] == "uncertain" for r in rows)
 
 
@@ -68,7 +72,8 @@ def test_dependents_keep_known_and_inferred_apart(api, repo_id):
         "invoice_total", "tax_only", "checkout",
     }
     inferred = get(api, repo_id, "dependents", symbol=SHOW).json()
-    assert inferred["known"] == [] and [d["label"] for d in inferred["inferred"]] == ["print_receipt"]
+    assert inferred["known"] == []
+    assert [d["label"] for d in inferred["inferred"]] == ["print_receipt"]
     assert "UNCERTAIN" in inferred["inferred"][0]["why"]
 
 

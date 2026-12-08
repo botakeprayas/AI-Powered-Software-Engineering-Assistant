@@ -95,9 +95,12 @@ def chat(repo_id: RepoId, body: ChatRequest, state: AppState = Depends(get_state
         raise Conflict(result.reason, code="answer_blocked", details={"freshness": status})
     fresh = result.validated
     if fresh is not None and fresh.answer.status == STATUS_ERROR:
-        raise Unavailable(fresh.answer.message or "The language model failed.", code="llm_error")
+        message = fresh.answer.message or "The language model failed."
+        raise Unavailable(message, code="llm_error")
     if result.cached is not None:
-        answer, markdown, status = result.cached.answer, record_markdown(result.cached), result.cached.status
+        answer = result.cached.answer
+        markdown = record_markdown(result.cached)
+        status = result.cached.status
         level, report = result.cached.level, None
     else:
         answer = answer_to_dict(fresh.answer)

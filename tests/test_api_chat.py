@@ -33,9 +33,11 @@ def test_an_answer_is_tagged_with_its_version_and_stored(tmp_path):
         assert body["freshness"] == "fresh" and body["from_history"] is False
         assert body["citations"] and all(c["version"] == label for c in body["citations"])
         assert body["history_id"] == 1 and body["mock"] is True
-        assert "Facts from the code" in body["markdown"] and "level" in str(body["evidence_level"]) + "level"
+        assert "Facts from the code" in body["markdown"]
+        assert body["evidence_level"] is None or isinstance(body["evidence_level"], str)
         listed = api.client.get(f"/v1/repos/{repo_id}/answers").json()
-        assert [(a["id"], a["version_label"], a["outdated"]) for a in listed] == [(1, label, False)]
+        shown = [(a["id"], a["version_label"], a["outdated"]) for a in listed]
+        assert shown == [(1, label, False)]
 
 
 def test_the_three_stale_policies_and_how_old_answers_are_marked(tmp_path):
@@ -78,7 +80,8 @@ def test_the_mock_provider_is_refused_unless_the_server_allows_it(tmp_path):
     with open_api(tmp_path) as api:
         _, repo_id, _ = indexed(api)
         refused = chat(api, repo_id, mock=True)
-        assert refused.status_code == 403 and refused.json()["error"]["code"] == "mock_not_allowed"
+        error = refused.json()["error"]
+        assert refused.status_code == 403 and error["code"] == "mock_not_allowed"
     with open_api(tmp_path / "ok", allow_mock=True) as api:
         _, repo_id, _ = indexed(api)
         assert chat(api, repo_id, mock=True).status_code == 200
@@ -96,11 +99,16 @@ def test_a_failing_model_gives_503_with_its_message(tmp_path):
 
 def test_chat_needs_an_indexed_known_repository_and_valid_input(tmp_path):
     with open_api(tmp_path) as api:
-        entry, _ = api.state.registry.add(api.sample_repo())
+        entry, _ = api.state.registry.add(api.sample_repo("unindexed"))
         unindexed = chat(api, entry.id)
-        assert unindexed.status_code == 409 and unindexed.json()["error"]["code"] == "not_indexed"
+        assert unindexed.status_code == 409
+        assert unindexed.json()["error"]["code"] == "not_indexed"
         assert chat(api, "0000000000").status_code == 404
         _, repo_id, _ = indexed(api)
-        for body in ({"question": "hi"}, {"question": QUESTION, "policy": "sometimes"},
-                     {"question": QUESTION, "extra": 1}, {"question": "x" * 4001}):
-            assert api.client.post(f"/v1/repos/{repo_id}/chat", json=body).status_code == 422
+        bad_bodies = (
+            {"question": "hi"}, {"question": QUESTION, "policy": "sometimes"},
+            {"question": QUESTION, "extra": 1}, {"question": "x" * 4001},
+        )
+        for body in bad_bodies:
+            response = api.client.post(f"/v1/repos/{repo_id}/chat", json=body)
+            assert response.status_code == 422

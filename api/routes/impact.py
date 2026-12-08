@@ -29,6 +29,10 @@ logger = logging.getLogger("api.impact")
 router = APIRouter(prefix="/v1/repos", tags=["impact"], dependencies=[Depends(require_api_key)])
 
 
+def finding_rows(item) -> list[dict]:
+    return [{"code": f.code, "line": f.line, "message": f.message} for f in item.findings]
+
+
 @router.post("/{repo_id}/impact", response_model=ImpactResponse)
 def impact(
     repo_id: RepoId, body: ImpactRequest, state: AppState = Depends(get_state)
@@ -63,8 +67,7 @@ def impact(
         ImpactUnitOut(
             summary=row, what_changed=item.unit.describe(), factors=factor_rows(item),
             known=dependent_rows(item.known), inferred=dependent_rows(item.inferred),
-            findings=[{"code": f.code, "line": f.line, "message": f.message} for f in item.findings],
-            notes=list(item.notes),
+            findings=finding_rows(item), notes=list(item.notes),
         )
         for row, item in zip(unit_rows(report), report.units, strict=True)
     ]

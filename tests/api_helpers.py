@@ -39,6 +39,7 @@ class Api:
 
 @contextmanager
 def open_api(tmp_path: Path, api_key: str = "", llm=None, **overrides) -> Iterator[Api]:
+    tmp_path.mkdir(parents=True, exist_ok=True)  # callers may pass a folder that does not exist
     (tmp_path / "vec").mkdir(exist_ok=True)
     settings = ApiSettings(
         api_key=api_key, allowed_roots=(tmp_path,), results_dir=tmp_path / "results",

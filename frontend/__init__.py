@@ -1,0 +1,1 @@
+"""Streamlit frontend (Phase 10). It talks to the HTTP API only and imports no engine code."""

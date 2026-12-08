@@ -87,9 +87,12 @@ def validate_benchmark(
         if roots:
             problems += check_against_repos(benchmark, roots, path.parent)
     errors = sum(1 for p in problems if p.severity == "error")
+    shown = [
+        ProblemOut(severity=p.severity, where=p.where, message=p.message) for p in problems
+    ]
     return BenchmarkValidateResponse(
         ok=benchmark is not None and errors == 0, errors=errors, warnings=len(problems) - errors,
-        problems=[ProblemOut(severity=p.severity, where=p.where, message=p.message) for p in problems],
+        problems=shown,
         summary=summarize(benchmark) if benchmark is not None else None,
         digests=dict(benchmark.digests) if benchmark is not None else {},
         repository_check_done=bool(roots),

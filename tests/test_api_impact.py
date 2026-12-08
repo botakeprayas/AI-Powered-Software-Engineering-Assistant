@@ -5,7 +5,10 @@ from memory_helpers import edit
 
 RATES = "pricing/rates.py"
 TAX_BODY = "    return round(amount * (1 + TAX_RATE), 3)"
-README = "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-a\n+b\n"
+README = (
+    "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n"
+    "@@ -1 +1 @@\n-a\n+b\n"
+)
 OFF = {"use_git": False, "use_ruff": False}
 
 
@@ -54,13 +57,15 @@ def test_every_factor_is_shown_and_missing_signals_are_left_out(api, repo):
     assert factors["Dependents"]["points"] == "30/30"
     assert factors["Code churn"]["points"] == "not computed"
     assert all(f["what it means"] for f in unit["factors"])
-    assert {d["code"] for d in unit["known"]} == {"invoice_total", "tax_only", "checkout", "main", "app.py"}
+    known = {d["code"] for d in unit["known"]}
+    assert known == {"invoice_total", "tax_only", "checkout", "main", "app.py"}
     assert "lines 8 changed" in unit["what_changed"]
 
 
 def test_an_inferred_impact_is_not_reported_as_known(api, repo):
     _, repo_id = repo
-    body = impact(api, repo_id, edit_diff("shop/display.py", 9, '        print(f"{value}")')).json()
+    diff = edit_diff("shop/display.py", 9, '        print(f"{value}")')
+    body = impact(api, repo_id, diff).json()
     assert body["affected_known"] == []
     assert [r["file"] for r in body["affected_inferred"]] == ["shop/receipt.py"]
     assert "UNCERTAIN" in body["affected_inferred"][0]["why"]

@@ -107,7 +107,10 @@ def graph_neighbors(
     graph = context.graph
     callers = graph.callers_of(symbol)
     seen = {(r.source, r.line, r.target) for r in callers}
-    possible = [r for r in graph.possible_callers_of(symbol) if (r.source, r.line, r.target) not in seen]
+    possible = [
+        r for r in graph.possible_callers_of(symbol)
+        if (r.source, r.line, r.target) not in seen
+    ]
     return NeighborsOut(
         symbol=symbol_out(target),
         callers=[relation_out(r) for r in callers[:RELATION_CAP]],
