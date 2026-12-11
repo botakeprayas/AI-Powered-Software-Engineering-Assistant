@@ -6,7 +6,7 @@ import pytest
 from frontend.settings import FrontendSettings
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPOSE = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+COMPOSE = (ROOT / "docker" / "docker-compose.yml").read_text(encoding="utf-8")
 API_FILE = ROOT / "docker" / "api.Dockerfile"
 FRONT_FILE = ROOT / "docker" / "frontend.Dockerfile"
 
@@ -81,7 +81,7 @@ def test_the_frontend_image_has_no_engine_dependencies():
 
 
 def test_the_docker_context_excludes_secrets_environment_files_and_history():
-    lines = {line.strip() for line in (ROOT / ".dockerignore").read_text("utf-8").splitlines()}
+    lines = {line.strip() for line in (ROOT / "docker" / ".dockerignore").read_text("utf-8").splitlines()}
     assert {".env", ".env.*", "secrets/", ".git", ".venv", "data/", "results/"} <= lines
 
 
@@ -91,7 +91,7 @@ def test_the_secrets_folder_is_ignored_by_git():
 
 
 def test_the_gpu_override_only_adds_an_nvidia_reservation_to_ollama():
-    text = (ROOT / "docker-compose.gpu.yml").read_text(encoding="utf-8")
+    text = (ROOT / "docker" / "docker-compose.gpu.yml").read_text(encoding="utf-8")
     assert "driver: nvidia" in text and "capabilities: [gpu]" in text
     assert "ollama:" in text and "api:" not in text and "ports:" not in text
 
