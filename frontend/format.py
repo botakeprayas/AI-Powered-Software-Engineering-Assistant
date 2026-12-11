@@ -140,7 +140,9 @@ def available_metrics(summary: dict, group: str) -> list[str]:
     return sorted(found)
 
 
-def summary_table(summary: dict, systems: list[str], group: str, metrics: list[str]) -> list[dict]:
+def summary_table(
+    summary: dict, systems: list[str], group: str, metrics: list[str]
+) -> list[dict]:
     rows = []
     for system in systems:
         entry = summary.get(system, {}).get(group)

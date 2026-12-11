@@ -42,7 +42,8 @@ if st.button("Analyze impact", type="primary", key="impact_go", disabled=not dif
         st.dataframe([u["summary"] for u in report["units"]], hide_index=True)
         for unit in report["units"]:
             s = unit["summary"]
-            title = f"{s['rank']}. {s['changed code']} · {s['band']} (heuristic rank {s['heuristic rank (0-100)']})"
+            rank = s["heuristic rank (0-100)"]
+            title = f"{s['rank']}. {s['changed code']} · {s['band']} (heuristic rank {rank})"
             with st.expander(title):
                 st.caption(unit["what_changed"])
                 table(unit["factors"])

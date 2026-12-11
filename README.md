@@ -310,3 +310,60 @@ Run: `streamlit run app/main.py`, then open **Repository memory**. CLI: `python 
 - The full graph mode re-parses unchanged files. The update report says so.
 - A history rewrite that drops the indexed commit makes git unable to report renames. Renames then use identical content.
 - Verified on `data/impact_sample` copies and throwaway git repositories only.
+
+## Phase 10: API, frontend and Docker
+
+```
+ browser --> frontend (Streamlit, :8502) --HTTP+key--> api (FastAPI, :8000) --> engine, SQLite files
+                                                          |--> ollama (:11434, private)
+```
+The frontend imports no engine code (a test enforces it). The API is the only component that reads repositories.
+
+### Run without Docker (Windows PowerShell)
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+ollama serve                       # in another window; then: ollama pull qwen2.5-coder:7b
+uvicorn api.main:create --factory --host 127.0.0.1 --port 8000
+streamlit run frontend/main.py --server.port 8502 --server.address 127.0.0.1
+```
+The older pages still work: `streamlit run app/main.py`.
+
+### Clean setup with Docker (Windows PowerShell)
+1. Install **Docker Desktop** (WSL 2 backend) and **Git**. Check: `docker compose version`.
+2. `git clone <repo-url>` and `cd` into it.
+3. Create the API key. It stays in a git-ignored file and is never copied into an image:
+```powershell
+New-Item -ItemType Directory -Force secrets | Out-Null
+$bytes = New-Object byte[] 32
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+$rng.GetBytes($bytes)
+(($bytes | ForEach-Object { $_.ToString("x2") }) -join "") | Set-Content -NoNewline -Encoding ascii secrets\api_key.txt
+```
+4. Optional: put overrides in `.env` (names start with `STACK_`, see `.env.example`). The defaults mount `.\data` as `/repos` (read-only).
+5. Build and start:
+```powershell
+docker compose build
+docker compose up -d ollama
+docker compose run --rm ollama-pull       # downloads the model once (several GB)
+docker compose up -d api frontend
+```
+6. Check it: `python scripts\stack_smoke.py --url http://127.0.0.1:8000 --key-file secrets\api_key.txt --path /repos/impact_sample`
+7. Open <http://127.0.0.1:8502>. In Docker, repository paths are **container paths** (`/repos/...`), not Windows paths. The first index downloads the embedding model into a volume.
+
+Stop with `docker compose down` (data stays). `docker compose down -v` deletes indexes, answers and models.
+
+### CPU or GPU for the language model
+- **CPU (default):** works everywhere. A 7B model needs several GB of RAM, and Docker Desktop limits containers to part of your RAM (raise it in `%UserProfile%\.wslconfig`). It's slow: expect long waits per answer. I have not measured your speed.
+- **NVIDIA GPU:** `docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d ollama`. It needs a current driver and the WSL 2 backend. Check with `docker run --rm --gpus all ubuntu nvidia-smi`. A 7B model at 4-bit is roughly 5 GB, so a GPU with less memory will partly spill to the CPU.
+- **AMD or Intel GPU, or reusing a model already pulled on Windows:** run Ollama natively and point the API at it: set `STACK_OLLAMA_URL=http://host.docker.internal:11434` in `.env`, then run only `docker compose up -d api frontend`. This works because the API does not depend on the `ollama` container.
+
+### Secrets
+The API key is a Docker file secret read through `API_KEY_FILE`. No key appears in an image, in `docker-compose.yml`, in `docker inspect` output or in logs. `API_REQUIRE_KEY=on` makes the API refuse to start without it. Ports are published only on `127.0.0.1`. Do not publish them on other interfaces without HTTPS in front.
+
+### Database
+PostgreSQL is not used. Everything is single-user and single-writer per repository, so SQLite files in the `assistant_state` volume are enough. Move to PostgreSQL when several API processes write the same data, when several users need accounts, or when you need queries across repositories. Run exactly one API worker until then.
+
+### Known limitations
+Ingestion is a long synchronous request. Bug investigation and the sandbox are not exposed over HTTP. Graph-expanded chat exists only in the older `app/` pages. The Docker setup has been checked by static tests and by the smoke test above, not on every platform.

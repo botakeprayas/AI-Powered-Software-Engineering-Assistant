@@ -28,7 +28,9 @@ class FrontendSettings:
 
     @property
     def is_local(self) -> bool:
-        return (urlparse(self.api_url).hostname or "") in LOCAL_HOSTS
+        """This machine, or a single-label name such as a Docker service name ('api')."""
+        host = urlparse(self.api_url).hostname or ""
+        return host in LOCAL_HOSTS or ("." not in host and ":" not in host)
 
     @property
     def sends_key_in_clear(self) -> bool:

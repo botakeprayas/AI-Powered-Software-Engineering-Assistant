@@ -1,9 +1,10 @@
 import httpx
 import pytest
 from api_helpers import KEY, open_api
-from frontend.client import ApiClient, ApiClientError
 from impact_e2e_helpers import edit_diff
 from memory_service_helpers import QUESTION
+
+from frontend.client import ApiClient, ApiClientError
 
 RATES = "pricing/rates.py"
 
@@ -16,7 +17,8 @@ def env(monkeypatch, tmp_path):
 
 def mock_client(handler, key=""):
     transport = httpx.MockTransport(handler)
-    return ApiClient("http://api.test", key, http=httpx.Client(base_url="http://api.test", transport=transport))
+    http = httpx.Client(base_url="http://api.test", transport=transport)
+    return ApiClient("http://api.test", key, http=http)
 
 
 def test_every_endpoint_works_through_the_client(tmp_path):
@@ -31,12 +33,14 @@ def test_every_endpoint_works_through_the_client(tmp_path):
         hits = client.search(repo_id, "sales tax", top_k=3, include_code=True)["hits"]
         assert 1 <= len(hits) <= 3 and hits[0]["code"]
         answer = client.chat(repo_id, QUESTION, judge=False, mock=True)
-        assert answer["version"]["label"] and client.answers(repo_id)[0]["id"] == answer["history_id"]
+        history = client.answers(repo_id)
+        assert answer["version"]["label"] and history[0]["id"] == answer["history_id"]
         assert client.answer(repo_id, answer["history_id"])["outdated"] is False
         assert client.graph_summary(repo_id)["version"]["symbol_count"] == 15
         key = "pricing/rates.py::apply_tax"
         assert client.symbols(repo_id, "apply_tax")["symbols"][0]["key"] == key
-        assert {r["source_label"] for r in client.neighbors(repo_id, key)["callers"]} >= {"invoice_total"}
+        callers = client.neighbors(repo_id, key)["callers"]
+        assert {r["source_label"] for r in callers} >= {"invoice_total"}
         assert len(client.dependents(repo_id, key, 4)["known"]) == 5
         diff = edit_diff(RATES, 8, "    return round(amount * (1 + TAX_RATE), 3)")
         report = client.impact(repo_id, diff, use_git=False, use_ruff=False)

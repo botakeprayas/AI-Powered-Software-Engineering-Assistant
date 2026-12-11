@@ -1,6 +1,6 @@
 import pytest
-from frontend.client import ApiClientError
 
+from frontend.client import ApiClientError
 from frontend.format import (
     available_groups,
     available_metrics,
@@ -45,9 +45,9 @@ def test_version_text_and_ingest_summary():
         "version abc123def456+dirty (indexed 2026-11-01T10:00:00+00:00, branch main)"
     )
     assert version_text(None) == "no indexed version"
+    counts = {"added": 1, "modified": 2, "deleted": 0, "renamed": 0, "unchanged": 9}
     result = {
-        "version": version, "changes": {"counts": {"added": 1, "modified": 2, "deleted": 0,
-                                                   "renamed": 0, "unchanged": 9}},
+        "version": version, "changes": {"counts": counts},
         "symbols_extracted": 4, "files_extracted": 3, "symbols_total": 15, "embedded": 4,
         "reused": 11, "removed": 0, "graph_mode": "partial", "graph_reason": "bodies only",
         "notes": ["n1"], "warnings": ["w1"],
@@ -76,8 +76,9 @@ def test_table_rows_keep_certainty_and_version_visible():
 
 
 def test_summary_and_comparison_tables_never_invent_verdict_words():
+    b2_stat = {"mean": 0.5, "low": 0.25, "high": 0.75, "n": 5}
     summary = {
-        "B2": {"all": {"_n_items": 5, "recall@5": {"mean": 0.5, "low": 0.25, "high": 0.75, "n": 5}}},
+        "B2": {"all": {"_n_items": 5, "recall@5": b2_stat}},
         "B4": {"all": {"_n_items": 5, "recall@5": {"mean": 0.6, "n": 1}, "mrr": {"mean": 0.4}}},
     }
     assert available_groups(summary) == ["all"]
@@ -94,15 +95,16 @@ def test_summary_and_comparison_tables_never_invent_verdict_words():
 
 
 def test_frontend_settings_validate_the_url_and_hide_the_key(tmp_path):
-    settings = load_frontend_settings({"API_URL": "http://api:8000/", "API_KEY": "k" * 20})
-    assert settings.api_url == "http://api:8000" and "k" * 20 not in repr(settings)
+    env = {"API_URL": "http://api.example.com:8000/", "API_KEY": "k" * 20}
+    settings = load_frontend_settings(env)
+    assert settings.api_url == "http://api.example.com:8000" and "k" * 20 not in repr(settings)
     assert settings.sends_key_in_clear is True and settings.is_local is False
     local = FrontendSettings(api_url="http://localhost:8000", api_key="k" * 20)
     assert local.sends_key_in_clear is False
     keyfile = tmp_path / "key"
     keyfile.write_text("f" * 20 + "\n", encoding="utf-8")
     assert load_frontend_settings({"API_KEY_FILE": str(keyfile)}).api_key == "f" * 20
-    for env in ({"API_URL": "ftp://x"}, {"API_URL": "nonsense"}, {"API_TIMEOUT_SECONDS": "soon"},
+    for bad in ({"API_URL": "ftp://x"}, {"API_URL": "nonsense"}, {"API_TIMEOUT_SECONDS": "soon"},
                 {"API_KEY": "a", "API_KEY_FILE": "b"}, {"API_KEY_FILE": "no_such_file"}):
         with pytest.raises(ValueError):
-            load_frontend_settings(env)
+            load_frontend_settings(bad)

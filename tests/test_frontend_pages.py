@@ -3,15 +3,15 @@ from pathlib import Path
 import httpx
 import pytest
 from api_helpers import open_api
-from frontend.client import ApiClient
 from impact_e2e_helpers import edit_diff
 from memory_service_helpers import QUESTION
 from streamlit.testing.v1 import AppTest
 
+from frontend.client import ApiClient
 from services.llm_service import MockLLM
 
 FRONT = Path(__file__).resolve().parents[1] / "frontend"
-TAX = "pricing/rates.py::apply_tax"
+RATES_LINE = "    return round(amount * (1 + TAX_RATE), 3)"
 
 
 @pytest.fixture(autouse=True)
@@ -34,6 +34,11 @@ def page(name, client):
 
 def indexed(api):
     return api.ingest(api.sample_repo()).json()["repo"]["id"]
+
+
+def make_stale(root):
+    rates = root / "pricing" / "rates.py"
+    rates.write_text(rates.read_text(encoding="utf-8") + "\nEXTRA = 1\n", encoding="utf-8")
 
 
 def test_every_page_renders_without_errors_before_anything_is_indexed(api):
@@ -77,7 +82,7 @@ def test_home_explains_an_unreachable_api_instead_of_crashing(api):
 def test_search_shows_hits_and_the_version_searched(api):
     indexed(api)
     at = page("pages/1_Search.py", api.client).run()
-    at.text_input(key="search_query").set_value("how is sales tax applied")
+    at.text_input(key="search_query").set_value("how is sales tax applied").run()
     at.button(key="search_go").click().run()
     assert not at.exception, [e.value for e in at.exception]
     assert any(c.value.startswith("Searched version files:") for c in at.caption)
@@ -87,22 +92,20 @@ def test_search_shows_hits_and_the_version_searched(api):
 def test_search_warns_when_the_index_is_stale(api):
     root = api.sample_repo()
     repo_id = api.ingest(root).json()["repo"]["id"]
-    (root / "pricing" / "rates.py").write_text(
-        (root / "pricing" / "rates.py").read_text(encoding="utf-8") + "\nEXTRA = 1\n",
-        encoding="utf-8",
-    )
+    make_stale(root)
     at = page("pages/1_Search.py", api.client)
     at.session_state["repo_id"] = repo_id
     at.run()
-    at.text_input(key="search_query").set_value("tax")
+    at.text_input(key="search_query").set_value("tax").run()
     at.button(key="search_go").click().run()
+    assert not at.exception, [e.value for e in at.exception]
     assert any(w.value.startswith("STALE INDEX") for w in at.warning)
 
 
 def test_chat_shows_the_version_citations_and_history(api):
-    indexed(api)
+    repo_id = indexed(api)
     at = page("pages/2_Chat.py", api.client).run()
-    at.text_area(key="chat_question").set_value(QUESTION)
+    at.text_area(key="chat_question").set_value(QUESTION).run()
     at.checkbox(key="chat_judge").set_value(False)
     at.button(key="chat_ask").click().run()
     assert not at.exception, [e.value for e in at.exception]
@@ -110,21 +113,21 @@ def test_chat_shows_the_version_citations_and_history(api):
     assert any(c.value.startswith("Based on version files:") for c in at.caption)
     assert len(at.dataframe) >= 2  # citations and history
     assert any("based on the content that is indexed now" in s.value for s in at.success)
-    assert len(api.client.get(f"/v1/repos/{indexed(api)}/answers").json()) == 1
+    assert len(api.client.get(f"/v1/repos/{repo_id}/answers").json()) == 1
 
 
 def test_a_refusal_is_a_warning_not_an_error(api):
     root = api.sample_repo()
     repo_id = api.ingest(root).json()["repo"]["id"]
-    rates = root / "pricing" / "rates.py"
-    rates.write_text(rates.read_text(encoding="utf-8") + "\nEXTRA = 1\n", encoding="utf-8")
+    make_stale(root)
     at = page("pages/2_Chat.py", api.client)
     at.session_state["repo_id"] = repo_id
     at.run()
     at.selectbox(key="chat_policy").select("refuse while the index is stale")
-    at.text_area(key="chat_question").set_value(QUESTION)
+    at.text_area(key="chat_question").set_value(QUESTION).run()
     at.button(key="chat_ask").click().run()
-    assert not at.exception and any("answer_blocked" in w.value for w in at.warning)
+    assert not at.exception, [e.value for e in at.exception]
+    assert any("answer_blocked" in w.value for w in at.warning)
     assert not at.error
 
 
@@ -142,9 +145,9 @@ def test_graph_page_separates_confirmed_from_inferred(api):
 
 def test_impact_page_shows_the_heuristic_disclaimer_and_both_lists(api):
     indexed(api)
-    diff = edit_diff("pricing/rates.py", 8, "    return round(amount * (1 + TAX_RATE), 3)")
+    diff = edit_diff("pricing/rates.py", 8, RATES_LINE)
     at = page("pages/4_Impact.py", api.client).run()
-    at.text_area(key="impact_diff").set_value(diff)
+    at.text_area(key="impact_diff").set_value(diff).run()
     at.checkbox(key="impact_git").set_value(False)
     at.checkbox(key="impact_ruff").set_value(False)
     at.button(key="impact_go").click().run()
@@ -156,10 +159,12 @@ def test_impact_page_shows_the_heuristic_disclaimer_and_both_lists(api):
     assert any(c.value.startswith("pytest ") for c in at.code)
 
 
-def test_an_api_error_is_shown_with_its_request_id_and_stops_the_page(api):
+def test_a_diff_that_changes_nothing_is_reported_without_crashing_the_page(api):
     indexed(api)
     at = page("pages/4_Impact.py", api.client).run()
-    at.text_area(key="impact_diff").set_value("   x ")
+    at.text_area(key="impact_diff").set_value("   x ").run()
+    at.checkbox(key="impact_git").set_value(False)
+    at.checkbox(key="impact_ruff").set_value(False)
     at.button(key="impact_go").click().run()
-    assert not at.exception
-    assert not at.error or all("request" in e.value for e in at.error)
+    assert not at.exception, [e.value for e in at.exception]
+    assert any("not probabilities" in w.value for w in at.warning)

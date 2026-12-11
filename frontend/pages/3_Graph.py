@@ -38,10 +38,14 @@ if not found["symbols"]:
 if found["truncated"]:
     st.caption(f"Showing 50 of {found['total']} matches. Type more to narrow it down.")
 by_key = {s["key"]: s for s in found["symbols"]}
-key = st.selectbox(
-    "Symbol", list(by_key), key="graph_symbol",
-    format_func=lambda k: f"{by_key[k]['qualname']}  ({by_key[k]['file']}:{by_key[k]['start_line']})",
-)
+
+
+def symbol_label(key: str) -> str:
+    symbol = by_key[key]
+    return f"{symbol['qualname']}  ({symbol['file']}:{symbol['start_line']})"
+
+
+key = st.selectbox("Symbol", list(by_key), key="graph_symbol", format_func=symbol_label)
 depth = st.slider("Trace depth", 1, 5, 4, key="graph_depth")
 
 near = call(client.neighbors, repo["id"], key)
